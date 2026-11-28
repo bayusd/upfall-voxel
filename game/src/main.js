@@ -1446,11 +1446,15 @@ function loop() {
 
   if (state.mode === 'playing') {
     state.elapsed = (performance.now() - state.startedAt) / 1000;
-    updatePlayer(dt);
-    updateCrystals(dt, t);
+    // a screenshot pose parks the camera in the void: hold it there instead of dropping it
+    if (!window.__demoShot) {
+      updatePlayer(dt);
+      updatePortal(dt, t);
+      updatePad();
+    } else {
+      updateCrystals(dt, t);
+    }
     updateGates(dt, t);
-    updatePortal(dt, t);
-    updatePad();
     maybeWakeBoss();
 
     if (placeCooldown > 0) placeCooldown -= dt;
@@ -1719,14 +1723,11 @@ function pose(name) {
     state.got = 4;
     state.hearts = 3;
     player.gravity = -1;
-    const x = 70, z = 63;
-    const ceiling = floorAt(x + 0.5, z + 0.5, -1);
-    const feet = ceiling === null ? 139 : ceiling - HEIGHT;
-    player.pos.set(x + 0.5, feet, z + 0.5);
+    player.pos.set(64.5, 133, 56.5);
     player.vel.set(0, 0, 0);
-    player.yaw = -2.356;
-    player.pitch = 0.17;
-    posedGolem(81, 70, -1);
+    player.yaw = -2.39;
+    player.pitch = 0.28;
+    posedGolem(83, 69, -1);
     player.onGround = true;
     flipMobGravity(-1);
     renderGravity();
@@ -1742,13 +1743,10 @@ function pose(name) {
     state.pickTier = 2;
     state.mobKills = 4;
     player.gravity = -1;
-    const x = 76, z = 80;
-    const ceiling = floorAt(x + 0.5, z + 0.5, -1);
-    const feet = ceiling === null ? 139 : ceiling - HEIGHT;
-    player.pos.set(x + 0.5, feet, z + 0.5);
+    player.pos.set(76.5, 135.4, 85.5);
     player.vel.set(0, 0, 0);
     player.yaw = 0;
-    player.pitch = 0.01;
+    player.pitch = 0.045;
     player.onGround = true;
     flipMobGravity(-1);
     poseBoss(0.48);
@@ -1770,13 +1768,10 @@ function pose(name) {
     state.pickTier = 2;
     state.mobKills = 6;
     player.gravity = -1;
-    const x = 76, z = 74;
-    const ceiling = floorAt(x + 0.5, z + 0.5, -1);
-    const feet = ceiling === null ? 139 : ceiling - HEIGHT;
-    player.pos.set(x + 0.5, feet, z + 0.5);
+    player.pos.set(76.5, 136.2, 78.5);
     player.vel.set(0, 0, 0);
     player.yaw = 0;
-    player.pitch = 0.04;
+    player.pitch = 0.12;
     player.onGround = true;
     for (const c of crystals) { c.taken = true; c.group.visible = false; }
     setPortalActive(true);
@@ -1815,7 +1810,7 @@ window.__upfall = {
   player, state, pose, startGame, aliveWispCount, debugState,
   craft: craftLantern, addLanternGlow, tryHitWisp, flipGravity,
   doBreak, tryPlace, toggleCraft, damagePlayer,
-  craftPick, bossHp, wakeBoss, mobCount, mobKills, questProgress,
+  craftPick, bossHp, wakeBoss, mobCount, mobKills, questProgress, bossPos,
   villagers: allVillagers, portalReady: () => portal.active,
   crystalList: () => crystals.map((c) => ({
     x: c.group.position.x, y: c.group.position.y, z: c.group.position.z, taken: c.taken,
