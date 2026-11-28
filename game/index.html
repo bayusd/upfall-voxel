@@ -33,7 +33,7 @@
     display:flex;gap:26px;align-items:center;padding:10px 20px;border-radius:14px;
     background:var(--panel);border:1px solid var(--edge);
     backdrop-filter:blur(6px);font-size:15px;letter-spacing:.08em}
-  .hud-block{display:flex;align-items:center;gap:9px;text-transform:uppercase;font-size:11px;color:var(--dim)}
+  .hud-block{display:flex;align-items:center;gap:9px;text-transform:uppercase;font-size:11px;color:#b9c8dd}
   .hud-block b{font-size:16px;color:var(--ink);letter-spacing:.06em}
   .hearts{display:flex;gap:6px}
   .heart{width:17px;height:17px;background:#ff5a6e;transition:all .25s;
@@ -112,7 +112,8 @@
   #arrow{font-size:14px;color:var(--gold);transition:transform .35s}
 
   #toast{position:absolute;left:50%;bottom:112px;transform:translateX(-50%) translateY(10px);
-    font-size:13px;letter-spacing:.14em;color:var(--gold);opacity:0;transition:.25s;text-transform:uppercase}
+    font-size:14px;letter-spacing:.14em;color:var(--gold);opacity:0;transition:.25s;text-transform:uppercase;
+    text-shadow:0 1px 4px rgba(0,0,0,.9)}
 
   /* ---------- r3: boss bar, quests, minimap, pause ---------- */
   #bossBar{position:absolute;top:112px;left:50%;transform:translateX(-50%);width:min(430px,74vw);
@@ -141,8 +142,8 @@
     background:rgba(8,12,20,.82);border:1px solid var(--edge);overflow:hidden;
     box-shadow:0 8px 24px rgba(0,0,0,.45)}
   #minimap{width:100%;height:100%;display:block}
-  #miniWrap span{position:absolute;left:8px;bottom:5px;font-size:8px;letter-spacing:.22em;
-    color:var(--dim);text-transform:uppercase}
+  #miniWrap span{position:absolute;left:8px;bottom:5px;font-size:9px;letter-spacing:.2em;
+    color:#c6d5e8;text-transform:uppercase;text-shadow:0 1px 3px rgba(0,0,0,.85)}
 
   #talkPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);z-index:16;
     display:none;width:min(400px,90vw);padding:20px 22px;border-radius:16px;

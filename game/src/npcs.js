@@ -757,9 +757,10 @@ export function poseVillage() {
     v.group.position.set(v.x, v.y, v.z);
     v.group.rotation.set(0, v.yaw, 0);
   });
+  // keep the sky-sheep at the edges of the shot: floating over the middle reads as a blob
   sheep.forEach((s, i) => {
-    s.x = i === 0 ? 50.2 : 43.2;
-    s.z = i === 0 ? 52.5 : 53.0;
+    s.x = i === 0 ? 41.4 : 55.6;
+    s.z = i === 0 ? 55.2 : 52.4;
     s.y = (floorAt(s.x, s.z, 1) ?? 55) + 3.2;
     s.vy = 0;
     s.group.position.set(s.x, s.y, s.z);
