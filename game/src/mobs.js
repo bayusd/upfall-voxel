@@ -294,7 +294,7 @@ function updateMob(m, dt, ctx) {
     const squash = 0.85 + Math.sin(m.hop * 2) * 0.18;
     m.group.scale.set(1 / squash, squash, 1 / squash);
     m.group.rotation.y = Math.atan2(-dx, -dz);
-    if (playing && dist < 0.95 && m.touchT <= 0) touchPlayer(m, ctx, 1);
+    if (playing && dist < 0.95 && m.touchT <= 0 && p.invuln <= 0) touchPlayer(m, ctx, 1);
   } else if (m.kind === 'bat') {
     const hover = (mobFloorAt(m.x, m.z, -1) ?? 140) - 5.2;
     m.target.x = m.home.x + Math.sin(m.t * 1.3) * 7;
@@ -309,7 +309,7 @@ function updateMob(m, dt, ctx) {
     m.art.wingL.rotation.z = flap;
     m.art.wingR.rotation.z = -flap;
     m.group.rotation.y = Math.atan2(-tdx, -tdz);
-    if (playing && dist < 1.2 && m.touchT <= 0) touchPlayer(m, ctx, 1);
+    if (playing && dist < 1.2 && m.touchT <= 0 && p.invuln <= 0) touchPlayer(m, ctx, 1);
   } else {
     // golem: slow, only wakes for a player standing on the Ember Highlands
     const awake = playing && dist < 12 && p.pos.y > MIRROR;
@@ -337,7 +337,7 @@ function updateMob(m, dt, ctx) {
     m.art.legR.rotation.x = swing;
     m.group.rotation.y = Math.atan2(-dx, -dz);
     m.group.rotation.x = Math.PI;   // it hangs under the highlands
-    if (playing && dist < 1.9 && m.touchT <= 0) touchPlayer(m, ctx, 1);
+    if (playing && dist < 1.9 && m.touchT <= 0 && p.invuln <= 0) touchPlayer(m, ctx, 1);
   }
 
   const punch = m.flash > 0 ? 1 + m.flash * 1.2 : 1;
