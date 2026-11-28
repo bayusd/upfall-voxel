@@ -6,7 +6,7 @@ import {
 } from './world.js';
 import {
   initAudio, sfxBreak, sfxPlace, sfxPickup, sfxFlip, sfxHurt, sfxOver, sfxWin,
-  sfxNightSting, sfxMobHit, sfxPickTier, sfxDeny, sfxTrade, sfxQuest, sfxPortal,
+  sfxNightSting, sfxMobHit, sfxPickTier, sfxDeny, sfxTrade, sfxQuest, sfxPortalOpen,
   startAmbient, toggleAmbient, ambientEnabled,
 } from './audio.js';
 import {
@@ -359,6 +359,7 @@ const HUD = {
   bossFill: document.getElementById('bossFill'),
   bossPhase: document.getElementById('bossPhase'),
   telegraph: document.getElementById('telegraph'),
+  burstHint: document.getElementById('burstHint'),
   questTag: document.getElementById('questTag'),
   questText: document.getElementById('questText'),
   questProg: document.getElementById('questProg'),
@@ -1193,7 +1194,7 @@ function respawn() {
 // ---------------------------------------------------------------- portal / pad / boss hud
 function activatePortal() {
   setPortalActive(true);
-  sfxPortal();
+  sfxPortalOpen();
   toast('The altar is awake — step through the portal', 3600);
 }
 
@@ -1269,7 +1270,11 @@ function updateBossHud() {
   if (HUD.telegraph) HUD.telegraph.classList.toggle('on', show && telegraphActive());
   if (!show) return;
   HUD.bossFill.style.width = ((s.hp / s.maxHp) * 100).toFixed(1) + '%';
-  HUD.bossPhase.textContent = 'Phase ' + ['I', 'II', 'III'][s.phase - 1];
+  const phaseName = ['I', 'II', 'III'][s.phase - 1];
+  HUD.bossPhase.textContent = s.phase === 3
+    ? 'Phase III · radial surge'
+    : 'Phase ' + phaseName;
+  if (HUD.burstHint) HUD.burstHint.classList.toggle('on', s.phase === 3);
 }
 
 function maybeWakeBoss() {
@@ -1628,7 +1633,12 @@ initBoss({
   scene,
   player,
   onWake: () => { toast('THE VOID LORD WAKES', 3000); flash(0.4); },
-  onPhase: (p) => toast('Void Lord — phase ' + p, 2000),
+  onPhase: (p) => {
+    toast(p === 3 ? 'Phase III — the Void Lord bursts in all directions' : 'Void Lord — phase ' + p, 2200);
+    flash(0.22);
+  },
+  onBurstWarn: () => toast('Radial surge — clear the ring', 1400),
+  onBurst: () => flash(0.18),
   onPlayerHit: () => damagePlayer(1),
   onOrbHit: (x = player.pos.x, y = player.pos.y + 0.9, z = player.pos.z) => {
     spawnBurst(x, y, z, 0xff5e7a, 14);

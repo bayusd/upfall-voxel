@@ -1,9 +1,10 @@
 // UPFALL boss: the Void Lord. It wakes on the Ember Highlands when the fifth crystal is
 // taken (or when the player walks up to the altar), and it fights in three phases:
-// aimed orb volleys, then summoned wisps, then a faster volley that flips gravity on you.
+// aimed orb volleys, then summoned wisps, then a faster volley that flips gravity on you
+// and, on its own timer, a radial burst of orbs in every direction.
 // Every attack is telegraphed with a visible ring before it lands, so it can be dodged.
 import { MIRROR } from './world.js';
-import { sfxBossHit, sfxBossRoar, sfxBossOrb, sfxBossCharge, sfxOrbHit } from './audio.js';
+import { sfxBossHit, sfxBossRoar, sfxBossOrb, sfxBossCharge, sfxOrbHit, sfxBossPhase } from './audio.js';
 
 const THREE = window.THREE;
 
@@ -15,6 +16,10 @@ let boss = null;
 let state = null;
 
 const MAX_HP = 60;
+// Phase thresholds as fractions of health. Tightened so the last phase arrives a little
+// sooner: the fight spends less time in the slow opening volleys.
+const PHASE_II = 0.72;
+const PHASE_III = 0.38;
 
 function makeArt() {
   const g = new THREE.Group();
@@ -92,7 +97,7 @@ export function resetBoss() {
   state = {
     alive: false, hp: MAX_HP, maxHp: MAX_HP, phase: 1,
     x: 76, y: 136.5, z: 73, t: 0,
-    attackT: 2.2, summonT: 5, flipT: 8, touchT: 0,
+    attackT: 2.2, summonT: 5, flipT: 8, burstT: 6, burstWindup: 0, touchT: 0,
     telegraph: null, dying: 0, hurt: 0, wake: 0,
   };
   if (boss) boss.group.visible = false;
@@ -298,10 +303,10 @@ export function updateBoss(dt, t, ctx) {
   if (state.hurt > 0) state.hurt -= dt;
 
   const p = ctx.player.pos;
-  const phase = state.hp > MAX_HP * 0.66 ? 1 : state.hp > MAX_HP * 0.33 ? 2 : 3;
+  const phase = state.hp > MAX_HP * PHASE_II ? 1 : state.hp > MAX_HP * PHASE_III ? 2 : 3;
   if (phase !== state.phase) {
     state.phase = phase;
-    sfxBossRoar();
+    sfxBossPhase();
     callbacks.onPhase?.(phase);
   }
 
@@ -367,6 +372,23 @@ export function updateBoss(dt, t, ctx) {
       state.flipT = 9;
       callbacks.gravityTrap?.(state.x, state.y, state.z);
     }
+
+    // radial burst: a windup charge, then orbs leave in every direction at once, so
+    // standing still anywhere in the arena stops being safe for a moment.
+    state.burstT -= dt;
+    if (state.burstT <= 0 && !state.burstWindup) {
+      state.burstT = 8;
+      state.burstWindup = 0.6;
+      sfxBossCharge();
+      callbacks.onBurstWarn?.();
+    }
+    if (state.burstWindup > 0) {
+      state.burstWindup -= dt;
+      if (state.burstWindup <= 0) {
+        state.burstWindup = 0;
+        radialBurst(ctx.player.pos);
+      }
+    }
   }
 
   // a soft aura keeps the player moving instead of standing in the boss
@@ -380,6 +402,20 @@ export function updateBoss(dt, t, ctx) {
   }
 }
 
+// Eight orbs fan out from the boss body toward a ring around it at the player's height.
+// Close in, the ring is only 4 blocks out, so the boss is briefly a hazard in all
+// directions instead of one aimed line.
+function radialBurst(p) {
+  const n = 8;
+  const from = { x: state.x, y: state.y - 0.4, z: state.z };
+  const y = p.y + 0.9;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + state.t * 0.7;
+    spawnOrb(from, { x: state.x + Math.cos(a) * 4, y, z: state.z + Math.sin(a) * 4 }, 9.5);
+  }
+  callbacks.onBurst?.();
+}
+
 export function bossPos() {
   return state ? { x: state.x, y: state.y, z: state.z } : null;
 }
@@ -387,7 +423,7 @@ export function bossPos() {
 export function poseBoss(hpFrac = 1) {
   state.alive = true;
   state.hp = Math.round(MAX_HP * hpFrac);
-  state.phase = hpFrac > 0.66 ? 1 : hpFrac > 0.33 ? 2 : 3;
+  state.phase = hpFrac > PHASE_II ? 1 : hpFrac > PHASE_III ? 2 : 3;
   state.attackT = 99;
   state.telegraph = null;
   state.pending = null;

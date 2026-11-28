@@ -138,6 +138,23 @@ const VILLAGER_DEFS = [
       reward: { type: B.CRYSTAL_ORE, n: 1 },
     },
   },
+  {
+    name: 'Nilo',
+    tunic: 0x4f7fbf, trim: 0x365d8e, pants: 0x2c2f45, skin: 0xc9926a, hair: 0x1f1a16,
+    home: { x: 49.2, z: 63.8 },
+    lines: [
+      'Coal burns twice as long up here. Ask me why.',
+      'That new seam in the Highlands sparkles when you hit it.',
+      'Two coal for an emberstone. Fair is fair.',
+    ],
+    trade: { give: { type: B.COAL, n: 2 }, get: { type: B.EMBER, n: 1 } },
+    quest: {
+      title: 'A seam worth the walk',
+      text: 'Dig 2 crystal ore out of the Ember Highlands. The nest on the north-west wall is rich.',
+      kind: 'mine', type: B.CRYSTAL_ORE, n: 2,
+      reward: { shards: 3 },
+    },
+  },
 ];
 
 function buildVillager(def) {
@@ -745,7 +762,7 @@ export function debugState() {
 // ---------------------------------------------------------------- screenshot poses
 
 export function poseVillage() {
-  const spots = [[46.9, 60.4], [50.9, 58.0], [44.4, 58.2]];
+  const spots = [[46.9, 60.4], [50.9, 58.0], [44.4, 58.2], [52.4, 63.0]];
   villagers.forEach((v, i) => {
     const [x, z] = spots[i % spots.length];
     v.x = x; v.z = z;

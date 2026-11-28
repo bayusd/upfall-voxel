@@ -92,7 +92,9 @@ function ridge(x, z) {
 function groundSurface(x, z) {
   const dx = x - 47.5, dz = z - 47.5;
   const d = Math.hypot(dx, dz);
-  const R = 28;
+  // one block wider: the rim crowd is less cramped and the gap to the gust pad reads
+  // slightly tighter from the ground island, without moving the Highlands themselves.
+  const R = 29;
   if (d > R) return null;
   const t = d / R;
   const dome = Math.sqrt(Math.max(0, 1 - t * t));
@@ -112,7 +114,7 @@ function column(x, z, y0, dir) {
     let type = B.STONE;
     if (k === 0) type = B.GRASS;
     else if (k <= 3) type = B.DIRT;
-    if (hash3(x >> 1, y >> 1, z >> 1) > 0.94 && k > 3) type = B.ORE;
+    if (hash3(x >> 1, y >> 1, z >> 1) > 0.925 && k > 3) type = B.ORE;
     place(x, y, z, type);
   }
 }

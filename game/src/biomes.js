@@ -16,6 +16,9 @@ export const EMBER = {
 // The crystal inside the rock. The pocket around it is carved by buildEmberHighlands().
 export const EMBER_CRYSTAL = { x: 84, z: 68, y: 149.4 };
 
+// A decorative crystal seam (no sky crystal) on the opposite side of the Highlands.
+export const CRYSTAL_NEST = { x: 71, z: 82, y: 148 };
+
 // Gust pad on the sky island's north-east rim, and the point it throws you toward.
 export const PAD = { x: 71, z: 66, y: 140 };
 export const PAD_TARGET = { x: 81, z: 76, y: 140 };
@@ -46,9 +49,12 @@ export function buildEmberHighlands({ place, hash3, B }) {
         else if (k <= 2) type = B.EMBER;
         else if (k <= 5 && hash3(x * 3 + 1, by, z * 3 + 7) > 0.86) type = B.EMBER;
 
+        // Ore is a little denser and crystal reads more often the deeper it sits, so the
+        // lower half of the Highlands is worth digging into instead of just skimming.
         const seam = hash3(x >> 1, by >> 1, z >> 1);
-        if (k > 1 && seam > 0.955) type = B.CRYSTAL_ORE;
-        else if (k > 1 && seam > 0.84) type = B.COAL;
+        const deep = k > 4 ? 0.02 : 0;
+        if (k > 1 && seam > 0.947 - deep) type = B.CRYSTAL_ORE;
+        else if (k > 1 && seam > 0.815) type = B.COAL;
         place(x, by, z, type);
       }
     }
@@ -67,6 +73,24 @@ export function buildEmberHighlands({ place, hash3, B }) {
     place(px, py, pz + dz, B.AIR);
     place(px, py + 1, pz + dz, B.AIR);
   }
+
+  // ---- crystal nest: a second, smaller seam hollowed into the north-west fan of the
+  // island. Unlike the pocket it holds no sky crystal — it is just a rich crystal wall,
+  // a place to mine without walking the whole Highlands.
+  const nest = CRYSTAL_NEST;
+  for (let dx = -2; dx <= 2; dx++)
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const nx = nest.x + dx, ny = nest.y + dy, nz = nest.z + dz;
+        if (Math.abs(dx) === 2 || Math.abs(dy) === 1 || Math.abs(dz) === 1) {
+          if (hash3(nx, ny, nz) > 0.12) place(nx, ny, nz, B.CRYSTAL_ORE);
+        } else {
+          place(nx, ny, nz, B.AIR);
+        }
+      }
+  // a short mouth so the nest is findable from the underside
+  for (let dy = 0; dy <= 1; dy++) place(nest.x, nest.y + dy, nest.z + 1, B.AIR);
+  place(nest.x + 1, nest.y, nest.z, B.CRYSTAL_ORE);
 
   // ---- solid cloud slabs: a broad landing shelf on the near side of the island
   for (let i = 0; i < 26; i++) {

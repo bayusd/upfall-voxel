@@ -131,6 +131,9 @@
     background:rgba(120,14,32,.72);text-shadow:0 0 9px rgba(255,40,80,.9)}
   #telegraph.on{display:block;animation:teleBlink .18s steps(2,end) infinite}
   @keyframes teleBlink{50%{opacity:.62}}
+  #burstHint{display:none;font-size:9.5px;letter-spacing:.18em;color:#ffb38a;text-transform:uppercase;
+    text-shadow:0 0 10px rgba(255,120,60,.55)}
+  #burstHint.on{display:block}
 
   #questTag{position:absolute;right:18px;top:170px;width:206px;padding:10px 12px;border-radius:11px;
     background:var(--panel);border:1px solid var(--edge);display:none;pointer-events:none}
@@ -248,6 +251,7 @@
     <div id="bossTrack"><i id="bossFill"></i></div>
     <div id="bossPhase">Phase I</div>
     <div id="telegraph">⚠ incoming — move!</div>
+    <div id="burstHint">III · radial surge every 8 s</div>
   </div>
   <div id="crosshair"></div>
   <div id="toast"></div>
@@ -289,7 +293,7 @@
     <button id="questBtn" type="button">Take quest</button>
     <button id="closeTalk" class="ghost" type="button">Close</button>
   </div>
-  <div class="foot">E to talk · Q quest status</div>
+  <div class="foot">E to talk · Q quest status · Nilo pays 2 coal for an emberstone</div>
 </div>
 
 <div class="screen" id="pauseScreen">
@@ -310,9 +314,11 @@
   <p class="lede">A rock hangs in the void. So does its mirror above you, crown-down.
     Six <b>sky crystals</b> are scattered across both islands and the <b>Ember Highlands</b>
     hanging past the sky rim. Mine, build, and <b>flip gravity</b> to cross the gap.
-    Three villagers trade and keep quests; slimes hop by day, sky-bats wheel at night,
-    and a stone golem grinds around the embers. Take the fifth crystal and the
-    <b>Void Lord</b> wakes — break it, and the altar opens a way out.</p>
+    Four villagers trade and keep quests; slimes hop by day, sky-bats wheel at night,
+    and a stone golem grinds around the embers. A <b>crystal nest</b> glitters in the
+    Highlands rock for anyone who digs. Take the fifth crystal and the <b>Void Lord</b>
+    wakes — its last phase bursts in every direction — break it, and the altar opens
+    a way out.</p>
   <div class="keys">
     <i>W A S D</i><span>move</span>
     <i>Mouse</i><span>look (click to lock)</span>

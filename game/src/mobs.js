@@ -103,9 +103,9 @@ function spawn(kind, x, z, dir) {
   const floor = mobFloorAt(x, z, dir);
   if (floor === null) return null;
   let art, hp, speed;
-  if (kind === 'slime') { art = buildSlime(); hp = 2; speed = 1.7; }
+  if (kind === 'slime') { art = buildSlime(); hp = 2; speed = 1.8; }
   else if (kind === 'bat') { art = buildBat(); hp = 1; speed = 3.4; }
-  else { art = buildGolem(); hp = 5; speed = 1.0; }
+  else { art = buildGolem(); hp = 5; speed = 1.05; }
 
   const m = {
     kind, art, group: art.g, hp, maxHp: hp, speed,
@@ -122,8 +122,8 @@ function spawn(kind, x, z, dir) {
 function spawnAmbient(dir, ctx) {
   const p = ctx.player.pos;
   if (ctx.night) {
-    // bats hate the open sky island
-    if (mobs.filter((m) => m.kind === 'bat' && !m.dying).length >= 4) return;
+    // bats hate the open sky island; a slightly fuller sky at night keeps the flip tense
+    if (mobs.filter((m) => m.kind === 'bat' && !m.dying).length >= 5) return;
     const a = Math.random() * Math.PI * 2, r = 8 + Math.random() * 7;
     spawn('bat', p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, -1);
   } else if (mobs.filter((m) => m.kind === 'slime' && !m.dying).length < 4) {
@@ -171,7 +171,12 @@ function hurtMob(m, dir) {
     callbacks.onMobKilled?.(m.kind);
     if (m.kind === 'slime') { spawnDrop(B.DIRT, m.x, m.y + 0.4, m.z, 1); spawnDrop(B.DIRT, m.x, m.y + 0.4, m.z, 1); }
     else if (m.kind === 'bat') spawnDrop(B.COAL, m.x, m.y, m.z, m.dir);
-    else { spawnDrop(B.EMBER, m.x, m.y + 1.2, m.z, -1); spawnDrop(B.EMBER, m.x, m.y + 1.2, m.z, -1); spawnDrop(B.COAL, m.x, m.y + 1.2, m.z, -1); }
+    else {
+      // golem loot: one ember guaranteed, a second on a coin flip, coal often on top
+      spawnDrop(B.EMBER, m.x, m.y + 1.2, m.z, -1);
+      if (Math.random() < 0.5) spawnDrop(B.EMBER, m.x, m.y + 1.2, m.z, -1);
+      if (Math.random() < 0.6) spawnDrop(B.COAL, m.x, m.y + 1.2, m.z, -1);
+    }
     callbacks.onBurst?.(m.x, m.y + 0.6, m.z, m.kind === 'golem' ? 0xff8a4a : 0x8fd35a, 16);
   }
 }
@@ -273,7 +278,7 @@ function updateMob(m, dt, ctx) {
   if (m.touchT > 0) m.touchT -= dt;
 
   if (m.kind === 'slime') {
-    m.hop += dt * 2.4;
+    m.hop += dt * 2.0;
     const airborne = Math.sin(m.hop) > 0.1;
     const floor = mobFloorAt(m.x, m.z, 1);
     if (playing && dist < 9) { m.target.x = p.pos.x; m.target.z = p.pos.z; }
@@ -375,7 +380,7 @@ export function flipMobGravity() {
 export function updateMobs(dt, t, ctx) {
   ctx.spawnTimer = (ctx.spawnTimer ?? 0) - dt;
   if (ctx.spawnTimer <= 0 && ctx.playing) {
-    ctx.spawnTimer = 6;
+    ctx.spawnTimer = ctx.night ? 4.6 : 6;
     spawnAmbient(1, ctx);
   }
   for (let i = mobs.length - 1; i >= 0; i--) updateMob(mobs[i], dt, ctx);

@@ -251,6 +251,27 @@ export function sfxBossHit() {
   tone(180, 0.18, { type: 'square', gain: 0.09, glide: 120 });
 }
 
+// The boss crossing into a new phase: a two-note drop under a low swell, distinct from the
+// roar so the player hears "the fight just changed" even with the roar a moment behind it.
+export function sfxBossPhase() {
+  if (!ctx) return;
+  [330, 262, 208].forEach((f, i) =>
+    tone(f, 0.7, { type: 'triangle', gain: 0.15, at: i * 0.14, glide: f * 0.86 }),
+  );
+  tone(104, 0.9, { type: 'sine', gain: 0.13, glide: 62 });
+  noise(0.7, { filter: 'lowpass', freq: 520, gain: 0.14, decay: 0.65 });
+}
+
+// The portal waking: a clean rising chime that reads as "a way out just opened".
+export function sfxPortalOpen() {
+  if (!ctx) return;
+  [523, 784, 1046, 1568].forEach((f, i) =>
+    tone(f, 0.85, { type: 'sine', gain: 0.14, at: i * 0.09 }),
+  );
+  tone(261.63, 1.1, { type: 'triangle', gain: 0.07 });
+  noise(0.5, { filter: 'bandpass', freq: 2600, q: 2.4, gain: 0.09, decay: 0.45 });
+}
+
 // ---------------------------------------------------------------- ambient music
 // A slow four-note pad under everything, muted by M. It fades out on the ending screens.
 let ambient = null;
