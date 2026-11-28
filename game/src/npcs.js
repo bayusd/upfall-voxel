@@ -296,6 +296,11 @@ function updateBubble(v, dt, ctx, player, dir) {
   const dx = player.pos.x - v.x, dz = player.pos.z - v.z;
   const dy = (player.pos.y + 0.9) - (v.y + 0.9);
   const near = ctx.playing && dx * dx + dz * dz + dy * dy < 18;
+  if (v.questState === 'done' && !v.questShown) {
+    v.questShown = true;
+    v.cheer = 'Thank you — your reward is in the hotbar!';
+    if (v.bubbleOn) { v.bubbleOn = false; v.bubble.style.display = 'none'; }
+  }
   if (!near) {
     if (v.bubbleOn) {
       v.bubbleOn = false;
@@ -307,7 +312,10 @@ function updateBubble(v, dt, ctx, player, dir) {
   if (!v.bubbleOn) {
     v.bubbleOn = true;
     v.bubble.style.display = 'flex';
-    v.bubbleLine.textContent = v.lines[v.lineIdx % v.lines.length];
+    // a finished quest earns one thank-you line before the idle chatter resumes
+    const line = v.cheer || v.lines[v.lineIdx % v.lines.length];
+    v.cheer = null;
+    v.bubbleLine.textContent = line;
     v.lineT = 5.5;
     sfxVillagerBlip();
   } else {
@@ -599,7 +607,7 @@ export function resetNPCs() {
     v.y = floorAt(v.x, v.z, 1) ?? 55;
     v.vy = 0; v.falling = false; v.mode = 'idle'; v.modeT = 1 + Math.random() * 3;
     v.target = null; v.walking = 0; v.lineIdx = 0; v.lineT = 0;
-    v.questState = 'idle'; v.questShown = false;
+    v.questState = 'idle'; v.questShown = false; v.cheer = null;
     v.bubble.style.display = 'none'; v.bubbleOn = false;
     v.group.position.set(v.x, v.y, v.z);
     v.group.rotation.set(0, 0, 0);

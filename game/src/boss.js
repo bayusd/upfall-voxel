@@ -3,7 +3,7 @@
 // aimed orb volleys, then summoned wisps, then a faster volley that flips gravity on you.
 // Every attack is telegraphed with a visible ring before it lands, so it can be dodged.
 import { MIRROR } from './world.js';
-import { sfxBossHit, sfxBossRoar, sfxBossOrb } from './audio.js';
+import { sfxBossHit, sfxBossRoar, sfxBossOrb, sfxBossCharge, sfxOrbHit } from './audio.js';
 
 const THREE = window.THREE;
 
@@ -84,7 +84,10 @@ export function initBoss(opts) {
 export function resetBoss() {
   for (const o of orbs) sceneRef.remove(o.mesh);
   orbs.length = 0;
-  for (const t of telegraphs) sceneRef.remove(t.mesh);
+  for (const t of telegraphs) {
+    sceneRef.remove(t.mesh);
+    if (t.target) sceneRef.remove(t.target);
+  }
   telegraphs.length = 0;
   state = {
     alive: false, hp: MAX_HP, maxHp: MAX_HP, phase: 1,
@@ -134,7 +137,7 @@ function orbTexture() {
   return orbTexture.tex;
 }
 
-function spawnOrb(from, to, speed) {
+export function spawnOrb(from, to, speed = 8.5) {
   const dir = new THREE.Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
   const len = dir.length() || 1;
   dir.multiplyScalar(1 / len);
@@ -154,16 +157,51 @@ function spawnOrb(from, to, speed) {
   sfxBossOrb();
 }
 
-function addTelegraph(x, y, z, scale, color, life) {
-  const mesh = new THREE.Mesh(
+// A telegraph is two rings: one around the boss body and a ground ring exactly on the
+// aim point, both blinking in warning red for ~0.8 s before the volley leaves.
+function telegraphRing(color, opacity) {
+  return new THREE.Mesh(
     new THREE.TorusGeometry(0.9, 0.07, 6, 28),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 }),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity }),
   );
+}
+
+function addTelegraph(x, y, z, scale, color, life, aim) {
+  const mesh = telegraphRing(color, 0.85);
   mesh.position.set(x, y, z);
   mesh.lookAt(playerRef.pos.x, playerRef.pos.y + 1, playerRef.pos.z);
   sceneRef.add(mesh);
-  telegraphs.push({ mesh, life, max: life, scale });
+  const target = telegraphRing(color, 0.9);
+  target.rotation.x = Math.PI / 2;
+  target.position.set(aim.x, aim.y - 0.4, aim.z);
+  sceneRef.add(target);
+  telegraphs.push({ mesh, target, life, max: life, scale, aim });
+  sfxBossCharge();
   return telegraphs[telegraphs.length - 1];
+}
+
+// Test/debug hook: fire a single orb from anywhere at anywhere.
+export function spawnOrbAt(from, to, speed) { return spawnOrb(from, to, speed); }
+export function telegraphActive() { return !!(state && state.telegraph); }
+// Test hook: bring the next volley forward so a harness need not wait out the cadence.
+export function forceBossAttack() {
+  if (!state || !state.alive) return false;
+  state.attackT = 0;
+  return true;
+}
+export function orbCount() { return orbs.length; }
+export function bossDebug() {
+  return {
+    alive: !!state && state.alive,
+    telegraph: state && state.telegraph
+      ? { x: state.telegraph.aim.x, y: state.telegraph.aim.y, z: state.telegraph.aim.z,
+          life: state.telegraph.life }
+      : null,
+    telegraphCount: telegraphs.length,
+    orbs: orbs.map((o) => ({
+      x: o.mesh.position.x, y: o.mesh.position.y, z: o.mesh.position.z,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------- combat
@@ -209,7 +247,8 @@ export function updateBoss(dt, t, ctx) {
     const p = ctx.player.pos;
     const d = o.mesh.position.distanceTo(new THREE.Vector3(p.x, p.y + 0.9, p.z));
     if (d < 0.95) {
-      callbacks.onOrbHit?.();
+      sfxOrbHit();
+      callbacks.onOrbHit?.(o.mesh.position.x, o.mesh.position.y, o.mesh.position.z);
       sceneRef.remove(o.mesh);
       orbs.splice(i, 1);
       continue;
@@ -224,11 +263,20 @@ export function updateBoss(dt, t, ctx) {
     const g = telegraphs[i];
     g.life -= dt;
     const k = 1 - g.life / g.max;
+    const blink = 0.55 + Math.sin(g.life * 42) * 0.45;
     g.mesh.scale.setScalar(0.4 + k * g.scale);
-    g.mesh.material.opacity = 0.25 + k * 0.7;
+    g.mesh.material.opacity = 0.2 + k * 0.55 * Math.max(0.25, blink);
+    g.mesh.material.color.setHex(blink > 0.5 ? 0xff2a4a : 0xffb030);
     g.mesh.rotation.z += dt * 2;
+    if (g.target) {
+      g.target.scale.setScalar(0.5 + k * 1.5);
+      g.target.material.opacity = 0.25 + 0.65 * Math.max(0.2, blink);
+      g.target.material.color.setHex(blink > 0.5 ? 0xff2a4a : 0xffb030);
+      g.target.rotation.z += dt * 3;
+    }
     if (g.life <= 0) {
       sceneRef.remove(g.mesh);
+      if (g.target) sceneRef.remove(g.target);
       telegraphs.splice(i, 1);
     }
   }
@@ -281,19 +329,21 @@ export function updateBoss(dt, t, ctx) {
 
   state.attackT -= dt;
   if (state.attackT <= 0 && !state.telegraph) {
-    state.attackT = cadence + 0.9;
-    state.telegraph = addTelegraph(state.x, state.y, state.z, state.phase === 3 ? 4.2 : 3.2, 0xff6a8a, 0.9);
-    const shots = state.phase === 1 ? 1 : state.phase === 2 ? 2 : 3;
+    state.attackT = cadence + 1.2;
+    // lock the aim where the player stands as the warning starts: the player can walk
+    // out of the marked zone during the 0.8 s blink and the volley will miss.
     const aim = { x: p.x, y: p.y + 0.9, z: p.z };
+    state.telegraph = addTelegraph(state.x, state.y, state.z,
+      state.phase === 3 ? 4.2 : 3.2, 0xff6a8a, 0.8, aim);
+    const shots = state.phase === 1 ? 1 : state.phase === 2 ? 2 : 3;
     const from = { x: state.x, y: state.y, z: state.z };
-    state.pending = { shots, aim, from, delay: 0.9 };
+    state.pending = { shots, aim, from, delay: 0.8 };
   }
 
   if (state.pending) {
     state.pending.delay -= dt;
     if (state.pending.delay <= 0) {
-      const { shots, from } = state.pending;
-      const aim = { x: p.x, y: p.y + 0.9, z: p.z };
+      const { shots, from, aim } = state.pending;
       for (let i = 0; i < shots; i++) {
         const spread = (i - (shots - 1) / 2) * 2.4;
         spawnOrb(from, { x: aim.x + spread, y: aim.y, z: aim.z }, state.phase === 3 ? 11 : 8.5);

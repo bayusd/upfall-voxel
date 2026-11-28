@@ -227,6 +227,24 @@ export function sfxBossOrb() {
   tone(300, 0.22, { type: 'triangle', gain: 0.1, glide: 620 });
 }
 
+// The warning that runs for ~0.8 s before a volley: a rising duo of beeps, so the player
+// hears the telegraph as well as seeing the blinking rings on the aim point.
+export function sfxBossCharge() {
+  if (!ctx) return;
+  [392, 523, 784].forEach((f, i) =>
+    tone(f, 0.16, { type: 'square', gain: 0.055, at: i * 0.22, glide: f * 1.35 }),
+  );
+  noise(0.55, { filter: 'bandpass', freq: 1500, q: 3, gain: 0.07, decay: 0.5 });
+}
+
+// An orb actually landing on the player: heavier than sfxHurt, so a boss hit reads.
+export function sfxOrbHit() {
+  if (!ctx) return;
+  noise(0.35, { filter: 'lowpass', freq: 700, gain: 0.34, decay: 0.3 });
+  tone(520, 0.28, { type: 'sawtooth', gain: 0.14, glide: 70 });
+  tone(160, 0.4, { type: 'sine', gain: 0.12, glide: 45, at: 0.03 });
+}
+
 export function sfxBossHit() {
   if (!ctx) return;
   noise(0.18, { filter: 'bandpass', freq: 520, q: 1.8, gain: 0.3, decay: 0.15 });

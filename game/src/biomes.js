@@ -92,10 +92,15 @@ export function buildEmberHighlands({ place, hash3, B }) {
     }
   }
 
-  // ---- the gust pad on the sky rim, and a couple of cloud markers leading to it
+  // ---- the gust pad on the sky rim: a wide amber pad, so it reads as a launch pad
+  // from under the cloud shelf and from the Ember side of the gap.
   place(PAD.x, PAD.y, PAD.z, B.PAD);
-  place(PAD.x + 1, PAD.y, PAD.z, B.CLOUD);
-  place(PAD.x, PAD.y, PAD.z + 1, B.CLOUD);
+  place(PAD.x + 1, PAD.y, PAD.z, B.PAD);
+  place(PAD.x, PAD.y, PAD.z + 1, B.PAD);
+  place(PAD.x + 1, PAD.y, PAD.z + 1, B.PAD);
+  // emberstone beacons either side of the pad make it findable from the sky island
+  place(PAD.x - 1, PAD.y, PAD.z, B.EMBER);
+  place(PAD.x, PAD.y, PAD.z - 1, B.EMBER);
 }
 
 // The boss arena: a raised ember plateau at the far end of the island, with an altar and

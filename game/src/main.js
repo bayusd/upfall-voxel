@@ -2,7 +2,7 @@
 // and one twist: gravity can be turned over so the void becomes a floor.
 import {
   B, KIND, MIRROR, SIZE, generate, buildAll, regenerate, flushDirty, getBlock, setBlock, isSolid,
-  raycast, surfaceY, groundTop,
+  raycast, surfaceY, groundTop, isPadBlock,
 } from './world.js';
 import {
   initAudio, sfxBreak, sfxPlace, sfxPickup, sfxFlip, sfxHurt, sfxOver, sfxWin,
@@ -16,10 +16,11 @@ import {
 } from './npcs.js';
 import {
   initMobs, updateMobs, resetMobs, tryHitMob, mobKills, mobCount, posedGolem,
+  dropsList, spawnTestMob, listMobs, killMob,
 } from './mobs.js';
 import {
   initBoss, updateBoss, resetBoss, wakeBoss, tryHitBoss, bossAlive, bossHp, bossPhase,
-  poseBoss, bossPos,
+  poseBoss, bossPos, spawnOrbAt, bossDebug, telegraphActive, orbCount,
 } from './boss.js';
 import { EMBER, EMBER_CRYSTAL, PAD, PAD_TARGET, ALTAR, ARENA } from './biomes.js';
 
@@ -357,6 +358,7 @@ const HUD = {
   bossBar: document.getElementById('bossBar'),
   bossFill: document.getElementById('bossFill'),
   bossPhase: document.getElementById('bossPhase'),
+  telegraph: document.getElementById('telegraph'),
   questTag: document.getElementById('questTag'),
   questText: document.getElementById('questText'),
   questProg: document.getElementById('questProg'),
@@ -546,7 +548,9 @@ function toast(msg, ms = 1800) {
   }, ms);
 }
 
+let lastFlash = 0;
 function flash(a = 0.35) {
+  lastFlash = performance.now();
   HUD.flash.style.opacity = String(a);
   setTimeout(() => { HUD.flash.style.opacity = '0'; }, 110);
 }
@@ -1074,6 +1078,8 @@ const right = new THREE.Vector3();
 const wish = new THREE.Vector3();
 
 function updatePlayer(dt) {
+  // a gust-pad ride drives the player itself: skip walking, gravity and collisions
+  if (padFlight) return;
   const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
   forward.set(-sinY, 0, -cosY);
   right.set(cosY, 0, -sinY);
@@ -1176,22 +1182,52 @@ function updatePortal(dt, t) {
   }
 }
 
-// Gust pad: step on it and it throws you at the Ember Highlands.
+// Gust pad: step on it and it carries you to the Ember Highlands. The ride is a short
+// scripted arc rather than a raw impulse: the pad sits under the cloud shelf, where the
+// player's feet (138.2) are more than the old 2.2 radius below the pad's centre (140.5),
+// so detection uses the head as well, and the arc lands on the third island whatever the
+// gravity is when it fires.
 let padCool = 0;
-function updatePad() {
-  if (padCool > 0) { padCool -= 0.016; return; }
+let padFlight = null;
+function padLanding() {
+  const dir = player.gravity;
+  const surface = surfaceY(PAD_TARGET.x, PAD_TARGET.z, dir);
+  const y = surface < 0
+    ? PAD_TARGET.y
+    : (dir > 0 ? surface + 0.02 : surface - HEIGHT - 0.02);
+  return new THREE.Vector3(PAD_TARGET.x + 0.5, y, PAD_TARGET.z + 0.5);
+}
+function updatePad(dt = 0.016) {
+  if (padFlight) {
+    padFlight.t += dt;
+    const k = Math.min(1, padFlight.t / padFlight.dur);
+    const ease = k * k * (3 - 2 * k);
+    player.pos.lerpVectors(padFlight.from, padFlight.to, ease);
+    // a visible upward gust arc over the straight line
+    player.pos.y += Math.sin(k * Math.PI) * padFlight.arc;
+    player.vel.set(0, 0, 0);
+    if (k >= 1) {
+      player.pos.copy(padFlight.to);
+      player.onGround = true;
+      player.invuln = Math.max(player.invuln, 0.4);
+      padFlight = null;
+      toast('Ember Highlands — the gust sets you down', 2000);
+    }
+    return;
+  }
+  if (padCool > 0) { padCool -= dt; return; }
   const bx = Math.floor(PAD.x), by = Math.floor(PAD.y), bz = Math.floor(PAD.z);
-  if (getBlock(bx, by, bz) !== B.PAD && getBlock(bx, by - 1, bz) !== B.PAD) return;
-  const d = Math.hypot(player.pos.x - (bx + 0.5), player.pos.z - (bz + 0.5),
-    player.pos.y - (by + 0.5));
+  if (!isPadBlock(bx, by, bz) && !isPadBlock(bx, by - 1, bz)) return;
+  // feet, eye and head all count: standing under the pad hangs the player below it
+  const feet = player.pos.y, head = player.pos.y + HEIGHT;
+  const dy = by + 0.5 < feet ? feet - (by + 0.5) : head > by + 0.5 ? head - (by + 0.5) : 0;
+  const d = Math.hypot(player.pos.x - (bx + 0.5), player.pos.z - (bz + 0.5), dy);
   if (d > 2.2) return;
   padCool = 2.4;
-  const dx = PAD_TARGET.x - player.pos.x;
-  const dz = PAD_TARGET.z - player.pos.z;
-  const len = Math.hypot(dx, dz) || 1;
-  player.vel.x = (dx / len) * 15;
-  player.vel.z = (dz / len) * 15;
-  player.vel.y = player.gravity * 1.4;
+  padFlight = {
+    t: 0, dur: 0.8, arc: player.gravity > 0 ? 4.2 : 1.2,
+    from: player.pos.clone(), to: padLanding(),
+  };
   sfxFlip(true);
   flash(0.16);
   toast('Gust pad — hold on', 1600);
@@ -1201,6 +1237,7 @@ function updateBossHud() {
   const s = bossHp();
   const show = !!s && s.alive;
   HUD.bossBar.classList.toggle('on', show);
+  if (HUD.telegraph) HUD.telegraph.classList.toggle('on', show && telegraphActive());
   if (!show) return;
   HUD.bossFill.style.width = ((s.hp / s.maxHp) * 100).toFixed(1) + '%';
   HUD.bossPhase.textContent = 'Phase ' + ['I', 'II', 'III'][s.phase - 1];
@@ -1449,7 +1486,7 @@ function loop() {
     // a screenshot pose parks the camera in the void: hold it there instead of dropping it
     if (!window.__demoShot) {
       updatePlayer(dt);
-      updatePad();
+      updatePad(dt);
     }
     updateCrystals(dt, t);
     updateGates(dt, t);
@@ -1548,6 +1585,7 @@ initMobs({
   player,
   onPlayerHit: () => damagePlayer(1),
   onMobHit: () => sfxMobHit(),
+  onTouch: () => sfxMobHit(),
   onMobKilled: () => { state.mobKills += 1; renderStats(); renderQuest(); },
   onDrop: (type, n) => {
     state.inv[type] = (state.inv[type] || 0) + n;
@@ -1563,7 +1601,11 @@ initBoss({
   onWake: () => { toast('THE VOID LORD WAKES', 3000); flash(0.4); },
   onPhase: (p) => toast('Void Lord — phase ' + p, 2000),
   onPlayerHit: () => damagePlayer(1),
-  onOrbHit: () => damagePlayer(1),
+  onOrbHit: (x = player.pos.x, y = player.pos.y + 0.9, z = player.pos.z) => {
+    spawnBurst(x, y, z, 0xff5e7a, 14);
+    spawnBurst(x, y, z, 0xffd27a, 6);
+    damagePlayer(1);
+  },
   onAura: () => damagePlayer(1),
   onHit: (x, y, z) => spawnBurst(x, y, z, 0xc6a6ff, 6),
   onBossDead: (x, y, z) => {
@@ -1807,6 +1849,22 @@ if (params.has('shot')) {
 }
 window.__upfall = {
   player, state, pose, startGame, aliveWispCount, debugState,
+  // round-three end-to-end hooks
+  teleport: (x, y, z) => {
+    player.pos.set(x, y, z);
+    player.vel.set(0, 0, 0);
+    player.onGround = false;
+    padFlight = null;
+  },
+  setGravity: (g) => { player.gravity = g > 0 ? 1 : -1; renderGravity(); },
+  spawnOrbAt, bossDebug, telegraphActive, orbCount, forceBossAttack,
+  dropsList, spawnTestMob, listMobs, killMob, tryHitMob,
+  pad: { ...PAD }, padTarget: { ...PAD_TARGET }, ember: { ...EMBER },
+  padFlightActive: () => !!padFlight,
+  lastFlash: () => lastFlash,
+  resetInvuln: () => { player.invuln = 0; },
+  inEmber: () => Math.hypot(player.pos.x - (EMBER.cx + 0.5), player.pos.z - (EMBER.cz + 0.5)) <= EMBER.r,
+  surfaceAt: (x, z, dir) => surfaceY(Math.floor(x), Math.floor(z), dir),
   craft: craftLantern, addLanternGlow, tryHitWisp, flipGravity,
   doBreak, tryPlace, toggleCraft, damagePlayer,
   craftPick, bossHp, wakeBoss, mobCount, mobKills, questProgress, bossPos,

@@ -125,6 +125,10 @@
   #bossFill{display:block;height:100%;width:100%;transition:width .18s linear;
     background:linear-gradient(90deg,#ff5e7a,#a45cff)}
   #bossPhase{font-size:9.5px;letter-spacing:.2em;color:#c9b6ff;text-transform:uppercase}
+  #telegraph{display:none;margin-top:1px;font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;
+    color:#ff5e7a;text-shadow:0 0 12px rgba(255,60,90,.8)}
+  #telegraph.on{display:block;animation:teleBlink .18s steps(2,end) infinite}
+  @keyframes teleBlink{50%{opacity:.15}}
 
   #questTag{position:absolute;right:18px;top:170px;width:206px;padding:10px 12px;border-radius:11px;
     background:var(--panel);border:1px solid var(--edge);display:none;pointer-events:none}
@@ -241,6 +245,7 @@
     <div class="name">The Void Lord</div>
     <div id="bossTrack"><i id="bossFill"></i></div>
     <div id="bossPhase">Phase I</div>
+    <div id="telegraph">⚠ incoming — move!</div>
   </div>
   <div id="crosshair"></div>
   <div id="toast"></div>

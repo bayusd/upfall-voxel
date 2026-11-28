@@ -6,16 +6,17 @@
 
 UPFALL is a two-sided voxel sandbox built on Three.js: a procedurally generated ground island mirrored by an upside-down sky island, with a gravity flip (G or a flip gate) that trades one floor for the other. Mine and place blocks across six block types, collect six sky crystals, three hearts, void deaths, fully synthesized WebAudio effects.
 
-## Round two
+## Round three
 
-Round two adds life to the rock:
+Round three opens the third island and gives the rock a fight:
 
-- **Villagers** — Pip, Maro and Sella wander the ground island, turn to face you as you come close, and chat in speech bubbles.
-- **Sky-sheep** — two of them drift overhead, and a gravity flip sends both islands' creatures swooping to the other side.
-- **Day and night** — a 150-second day and 90-second night repaint the sky, fog and HUD clock.
-- **Void wisps** — night releases hunters that cost a heart on contact and drop crystal shards when broken.
-- **Crafting** — 3 stone and 1 shard make a lantern (C to open the panel, 7 to place it), a warm block that keeps the dark at bay.
-
-Gravity is shared: flipping it moves the player, the villagers and the sheep upward together.
+- **Ember Highlands** — a hanging emberstone island out past the sky island's rim, with coal and crystal seams, a hidden crystal pocket and the Void Lord's arena. A **gust pad** on the rim carries you across the gap on a short scripted arc; pickaxe tiers (stone → crystal) gate the emberstone and crystal seams.
+- **Three new mobs** — hopping slimes by day, sky-bats that wheel under the sky island at night, and a stone golem that grinds around the Highlands. Contact costs a heart and shoves you back; broken mobs drop physical loot that falls to the island, rests there and is collected by walking over it.
+- **The Void Lord** — a three-phase boss woken on the Highlands. Every volley is telegraphed for ~0.8 s by blinking warning rings on the exact aim point (not just on its body) plus a charge sound, and the aim is locked when the warning starts, so moving out of the ring dodges it. Phase II summons wisps, phase III flips gravity.
+- **Trading and quests** — Pip, Maro and Sella trade goods and hand out mining/kill quests, with a quest tracker and a thank-you bubble when one is turned in.
+- **Portal, ending and score** — the altar portal opens once the sixth crystal is home; stepping through ends the run and scores crystals, kills, hearts left and time.
+- **Polish** — a minimap of both islands and the Highlands, a pause screen, HUD clock and day/night cycle, and a boss bar with an incoming-attack warning.
 
 Play it with `node serve.ts` and open the printed URL. Built by an AI agent for make.fun — https://make.fun/bounty/make-minecraft-01
+
+An end-to-end harness for the round-three fixes (boss orb and telegraph, mob contact and drops, gust pad to the Ember Highlands) lives outside this repository at `../upfall-shot-tool/e2e-s3.cjs`; it drives the game in Chromium through `window.__upfall`.

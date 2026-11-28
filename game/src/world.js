@@ -48,6 +48,12 @@ export function isSolid(x, y, z) {
   return data[idx(x, y, z)] !== B.AIR;
 }
 
+// The gust pad is a solid block like any other; naming the test keeps the launch trigger
+// and the world in one place if the pad is ever made of more than one block.
+export function isPadBlock(x, y, z) {
+  return getBlock(x, y, z) === B.PAD;
+}
+
 const chunkMeshes = new Map();
 const dirty = new Set();
 
