@@ -1449,12 +1449,11 @@ function loop() {
     // a screenshot pose parks the camera in the void: hold it there instead of dropping it
     if (!window.__demoShot) {
       updatePlayer(dt);
-      updatePortal(dt, t);
       updatePad();
-    } else {
-      updateCrystals(dt, t);
     }
+    updateCrystals(dt, t);
     updateGates(dt, t);
+    updatePortal(dt, t);
     maybeWakeBoss();
 
     if (placeCooldown > 0) placeCooldown -= dt;
