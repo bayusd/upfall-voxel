@@ -1722,10 +1722,10 @@ function pose(name) {
     state.got = 4;
     state.hearts = 3;
     player.gravity = -1;
-    player.pos.set(64.5, 133, 56.5);
+    player.pos.set(66.5, 132.5, 89.5);
     player.vel.set(0, 0, 0);
-    player.yaw = -2.39;
-    player.pitch = 0.28;
+    player.yaw = -0.714;
+    player.pitch = 0.36;
     posedGolem(83, 69, -1);
     player.onGround = true;
     flipMobGravity(-1);
