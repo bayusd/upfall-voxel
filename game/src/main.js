@@ -580,6 +580,20 @@ function grounded() {
   return collides(player.pos.x, py, player.pos.z);
 }
 
+// Walking into a one-block ledge should carry the player up it instead of stopping
+// dead: this is the whole difference between a walkable island and a stutter.
+function tryStepUp(dx, dz) {
+  if (!player.onGround) return false;
+  const p = player.pos;
+  const lift = 1.02 * player.gravity;
+  if (collides(p.x, p.y + lift, p.z)) return false;
+  if (collides(p.x + dx, p.y + lift, p.z + dz)) return false;
+  p.y += lift;
+  p.x += dx;
+  p.z += dz;
+  return true;
+}
+
 function moveAxis(axis, amount) {
   if (!amount) return;
   const steps = Math.max(1, Math.ceil(Math.abs(amount) / 0.06));
@@ -587,7 +601,10 @@ function moveAxis(axis, amount) {
   const p = player.pos;
   for (let i = 0; i < steps; i++) {
     if (axis === 'x') {
-      if (collides(p.x + step, p.y, p.z)) { player.vel.x = 0; return; }
+      if (collides(p.x + step, p.y, p.z)) {
+        if (tryStepUp(step, 0)) continue;
+        player.vel.x = 0; return;
+      }
       p.x += step;
     } else if (axis === 'y') {
       if (collides(p.x, p.y + step, p.z)) {
@@ -596,7 +613,10 @@ function moveAxis(axis, amount) {
       }
       p.y += step;
     } else {
-      if (collides(p.x, p.y, p.z + step)) { player.vel.z = 0; return; }
+      if (collides(p.x, p.y, p.z + step)) {
+        if (tryStepUp(0, step)) continue;
+        player.vel.z = 0; return;
+      }
       p.z += step;
     }
   }
@@ -607,6 +627,10 @@ const keys = new Set();
 const mouse = { left: false, right: false };
 let breakTimer = 0;
 let placeCooldown = 0;
+// a tap shorter than one frame would be lost by the polled key/mouse state, so the
+// input events also leave a short-lived request for the next frame to consume
+let jumpBuffer = 0;
+let swingRequested = false;
 
 const canvas = renderer.domElement;
 
@@ -622,7 +646,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (state.mode !== 'playing') return;
   if (state.craftOpen) return;
   if (!state.locked) { lock(); return; }
-  if (e.button === 0) { mouse.left = true; breakTimer = 0; }
+  if (e.button === 0) { mouse.left = true; breakTimer = 0; swingRequested = true; }
   if (e.button === 2) { mouse.right = true; tryPlace(); }
 });
 window.addEventListener('mouseup', (e) => {
@@ -688,12 +712,14 @@ window.addEventListener('keydown', (e) => {
     if (n >= 1 && n <= order.length) selectSlot(n - 1);
     return;
   }
-  if (k === 'Space') e.preventDefault();
+  if (k === 'Space') { e.preventDefault(); jumpBuffer = 0.14; }
   keys.add(k);
 });
 
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => { keys.clear(); mouse.left = mouse.right = false; });
+window.addEventListener('blur', () => {
+  keys.clear(); mouse.left = mouse.right = false; swingRequested = false; jumpBuffer = 0;
+});
 
 function selectSlot(i) {
   if (i < 0 || i >= order.length) return;
@@ -1103,10 +1129,13 @@ function updatePlayer(dt) {
   const g = player.gravity;
   player.vel.y -= g * 27 * dt;
 
-  // jump
-  if (keys.has('Space') && player.onGround) {
-    player.vel.y = -g * 8.9;
+  // jump: opposite gravity (+g pushes away from the floor on either side), with a
+  // short buffer so a quick tap still fires on the next frame the player is grounded
+  if (jumpBuffer > 0) jumpBuffer -= dt;
+  if ((keys.has('Space') || jumpBuffer > 0) && player.onGround) {
+    player.vel.y = g * 8.9;
     player.onGround = false;
+    jumpBuffer = 0;
   }
 
   const wasOnGround = player.onGround;
@@ -1495,9 +1524,9 @@ function loop() {
 
     if (placeCooldown > 0) placeCooldown -= dt;
     if (state.gateCool > 0) state.gateCool -= dt;
-    if (mouse.left && state.locked && !state.craftOpen && !state.talkOpen) {
+    if ((mouse.left || swingRequested) && state.locked && !state.craftOpen && !state.talkOpen) {
       breakTimer -= dt;
-      if (breakTimer <= 0) breakTimer = doBreak();
+      if (breakTimer <= 0) { breakTimer = doBreak(); swingRequested = false; }
     }
     // keep the block outline on the targeted face in view
     const hit = targetBlock();
