@@ -16,11 +16,11 @@ import {
 } from './npcs.js';
 import {
   initMobs, updateMobs, resetMobs, tryHitMob, mobKills, mobCount, posedGolem,
-  dropsList, spawnTestMob, listMobs, killMob,
+  dropsList, spawnTestMob, listMobs, killMob, mobDebugList,
 } from './mobs.js';
 import {
   initBoss, updateBoss, resetBoss, wakeBoss, tryHitBoss, bossAlive, bossHp, bossPhase,
-  poseBoss, bossPos, spawnOrbAt, bossDebug, telegraphActive, orbCount,
+  poseBoss, bossPos, spawnOrbAt, bossDebug, telegraphActive, orbCount, forceBossAttack,
 } from './boss.js';
 import { EMBER, EMBER_CRYSTAL, PAD, PAD_TARGET, ALTAR, ARENA } from './biomes.js';
 
@@ -1858,11 +1858,20 @@ window.__upfall = {
   },
   setGravity: (g) => { player.gravity = g > 0 ? 1 : -1; renderGravity(); },
   spawnOrbAt, bossDebug, telegraphActive, orbCount, forceBossAttack,
-  dropsList, spawnTestMob, listMobs, killMob, tryHitMob,
+  dropsList, spawnTestMob, listMobs, killMob, tryHitMob, mobDebugList,
   pad: { ...PAD }, padTarget: { ...PAD_TARGET }, ember: { ...EMBER },
   padFlightActive: () => !!padFlight,
   lastFlash: () => lastFlash,
   resetInvuln: () => { player.invuln = 0; },
+  mobDebug: () => ({
+    playing: state.mode === 'playing' && !state.talkOpen,
+    mode: state.mode,
+    player: {
+      x: player.pos.x, y: player.pos.y, z: player.pos.z,
+      invuln: +player.invuln.toFixed(3),
+    },
+    mobs: mobDebugList(),
+  }),
   inEmber: () => Math.hypot(player.pos.x - (EMBER.cx + 0.5), player.pos.z - (EMBER.cz + 0.5)) <= EMBER.r,
   surfaceAt: (x, z, dir) => surfaceY(Math.floor(x), Math.floor(z), dir),
   craft: craftLantern, addLanternGlow, tryHitWisp, flipGravity,

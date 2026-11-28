@@ -398,6 +398,11 @@ export function mobCount() { return mobs.filter((m) => !m.dying).length; }
 export function listMobs() {
   return mobs.map((m) => ({ kind: m.kind, x: m.x, y: m.y, z: m.z, hp: m.hp }));
 }
+export function mobDebugList() {
+  return mobs.map((m) => ({
+    kind: m.kind, x: m.x, y: m.y, z: m.z, touchT: +m.touchT.toFixed(3),
+  }));
+}
 export function posedGolem(x, z, dir) {
   const g = mobs.find((m) => m.kind === 'golem');
   if (!g) return;
