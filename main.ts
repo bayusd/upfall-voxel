@@ -1,16 +1,19 @@
-// UPFALL: a two-sided voxel sandbox, our make-minecraft-01 entry. The game is this directory's
-// game/ folder of plain static files, handed in as below and summarised in dossier.json.
+// UPFALL: a two-sided voxel sandbox in Three.js, our make-minecraft-01 entry. The game is this
+// directory's game/ folder of plain static files, handed in as below and summarised in dossier.json.
 //
-// A working make-minecraft-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Pocket Quarry, a
-// plain 2D canvas block sandbox: dig down through the ground, place blocks and bring up six gems, with
-// one plain twist (sand falls when nothing holds it up), a title screen, a gem count and a clock, lava
-// to lose in and a restart, flat colours and no sound. Build your own voxel sandbox with a twist (2D or
-// 3D, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// Round one built the rock: a procedurally generated ground island mirrored by an upside-down sky
+// island, mining and placing across seven block types, six sky crystals, a gravity flip that trades
+// one floor for the other, hearts, void deaths and synthesized WebAudio effects.
+//
+// Round two populates it: three villagers (Pip, Maro, Sella) wander the ground island and chat in
+// speech bubbles, two sky-sheep drift overhead, and a 150-second day / 90-second night cycle repaints
+// the sky. Night releases void wisps that hunt the player and drop crystal shards; three stone plus a
+// shard craft a glowing lantern. Gravity is shared: flipping it moves the player, the villagers and
+// the sheep upward together, so the world stays consistent whichever floor you stand on.
+//
+// The program (Node 22, standard library only) copies game/ and screenshots/ from beside this file to
+// /output and writes /output/dossier.json, the summary the judge reads, with the vendored make.fun
+// library. Everything the game loads is local: no library CDN, no network request, no eval.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

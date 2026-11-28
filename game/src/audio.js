@@ -116,3 +116,40 @@ export function sfxWin() {
     tone(f * 2, 0.7, { type: 'sine', gain: 0.05, at: i * 0.11 });
   });
 }
+
+// ---------------------------------------------------------------- mobs / night
+export function sfxMobHit() {
+  if (!ctx) return;
+  noise(0.12, { filter: 'bandpass', freq: 780, q: 2.2, gain: 0.28, decay: 0.1 });
+  tone(260, 0.11, { type: 'square', gain: 0.08, glide: 150 });
+}
+
+export function sfxShard() {
+  if (!ctx) return;
+  tone(660, 0.22, { type: 'triangle', gain: 0.14, glide: 1320 });
+  tone(990, 0.16, { type: 'sine', gain: 0.08, at: 0.06, glide: 1760 });
+}
+
+// Village chatter sits under the mining sounds on purpose, but it has to be audible
+// over the ambience: these two soft sines were getting lost at 0.07/0.05.
+export function sfxVillagerBlip() {
+  if (!ctx) return;
+  tone(520, 0.09, { type: 'sine', gain: 0.1 });
+  tone(700, 0.1, { type: 'sine', gain: 0.07, at: 0.08 });
+}
+
+export function sfxNightSting() {
+  if (!ctx) return;
+  noise(1.4, { filter: 'lowpass', freq: 380, gain: 0.16, decay: 1.3 });
+  [196, 185, 147].forEach((f, i) =>
+    tone(f, 1.5, { type: 'triangle', gain: 0.1, at: i * 0.16, glide: f * 0.92 }),
+  );
+  tone(58, 1.1, { type: 'sine', gain: 0.14, glide: 40 });
+}
+
+export function sfxWispPop() {
+  if (!ctx) return;
+  noise(0.3, { filter: 'bandpass', freq: 1200, q: 1.4, gain: 0.24, decay: 0.26 });
+  tone(420, 0.3, { type: 'triangle', gain: 0.14, glide: 96 });
+  tone(880, 0.18, { type: 'sine', gain: 0.05, glide: 220 });
+}

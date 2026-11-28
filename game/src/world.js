@@ -2,7 +2,7 @@
 // plus chunked meshing, block lookup and a voxel raycast. No external data, no textures.
 const THREE = window.THREE;
 
-export const B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, ORE: 6 };
+export const B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, ORE: 6, LANTERN: 7 };
 
 export const KIND = [
   null,
@@ -12,6 +12,7 @@ export const KIND = [
   { name: 'Wood', color: 0x8a5f39, top: 0xa2784c, label: 'WOOD' },
   { name: 'Leaves', color: 0x2f6b4d, label: 'LEAVES' },
   { name: 'Crystal ore', color: 0x2d6079, top: 0x3d8db0, label: 'ORE' },
+  { name: 'Lantern', color: 0xffb648, top: 0xffe3a4, label: 'LANTERN' },
 ];
 
 const SX = 96, SY = 192, SZ = 96;
@@ -146,14 +147,15 @@ export function generate() {
 }
 
 // Surface heights used for spawning things: returns the first y where a block sits
-// under an empty cell, searching the given direction.
+// under an empty cell, searching the given direction. The bounds are inclusive: a
+// surface that lands exactly on lo or hi is a real surface, not a miss.
 export function surfaceY(x, z, dir, lo = 1, hi = SY - 1) {
   if (dir > 0) {
-    for (let y = hi; y > lo; y--) {
+    for (let y = hi; y >= lo; y--) {
       if (isSolid(x, y, z) && !isSolid(x, y + 1, z)) return y + 1;
     }
   } else {
-    for (let y = lo; y < hi; y++) {
+    for (let y = lo; y <= hi; y++) {
       if (isSolid(x, y, z) && !isSolid(x, y - 1, z)) return y - 1;
     }
   }
