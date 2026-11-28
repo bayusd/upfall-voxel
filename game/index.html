@@ -114,6 +114,51 @@
   #toast{position:absolute;left:50%;bottom:112px;transform:translateX(-50%) translateY(10px);
     font-size:13px;letter-spacing:.14em;color:var(--gold);opacity:0;transition:.25s;text-transform:uppercase}
 
+  /* ---------- r3: boss bar, quests, minimap, pause ---------- */
+  #bossBar{position:absolute;top:112px;left:50%;transform:translateX(-50%);width:min(430px,74vw);
+    display:none;flex-direction:column;gap:5px;align-items:center}
+  #bossBar.on{display:flex}
+  #bossBar .name{font-size:10.5px;letter-spacing:.34em;text-transform:uppercase;color:#ff9aae;
+    text-shadow:0 0 14px rgba(255,90,120,.5)}
+  #bossTrack{width:100%;height:10px;border-radius:6px;background:rgba(8,10,20,.9);
+    border:1px solid rgba(255,120,150,.4);overflow:hidden}
+  #bossFill{display:block;height:100%;width:100%;transition:width .18s linear;
+    background:linear-gradient(90deg,#ff5e7a,#a45cff)}
+  #bossPhase{font-size:9.5px;letter-spacing:.2em;color:#c9b6ff;text-transform:uppercase}
+
+  #questTag{position:absolute;right:18px;top:170px;width:206px;padding:10px 12px;border-radius:11px;
+    background:var(--panel);border:1px solid var(--edge);display:none;pointer-events:none}
+  #questTag.on{display:block}
+  #questTag .qh{font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--mint);margin-bottom:5px}
+  #questTag .qt{font-size:11.5px;line-height:1.45;color:var(--ink)}
+  #questTag .qp{font-size:10.5px;color:var(--gold);letter-spacing:.08em;margin-top:4px}
+
+  #miniWrap{position:absolute;right:18px;top:18px;width:132px;height:132px;border-radius:12px;
+    background:rgba(8,12,20,.82);border:1px solid var(--edge);overflow:hidden;
+    box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  #minimap{width:100%;height:100%;display:block}
+  #miniWrap span{position:absolute;left:8px;bottom:5px;font-size:8px;letter-spacing:.22em;
+    color:var(--dim);text-transform:uppercase}
+
+  #talkPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);z-index:16;
+    display:none;width:min(400px,90vw);padding:20px 22px;border-radius:16px;
+    background:rgba(11,16,26,.95);border:1px solid var(--edge);
+    box-shadow:0 24px 70px rgba(0,0,0,.6);pointer-events:auto}
+  #talkPanel.on{display:block}
+  #talkPanel h3{font-size:12px;letter-spacing:.28em;color:var(--mint);margin-bottom:10px;text-transform:uppercase}
+  #talkPanel .body{font-size:12px;line-height:1.55;color:var(--dim);margin-bottom:12px}
+  #talkPanel .body b{color:var(--ink)}
+  #talkPanel .row{display:flex;gap:10px;flex-wrap:wrap}
+  #talkPanel button{pointer-events:auto;cursor:pointer;font-family:inherit;font-size:10.5px;letter-spacing:.12em;
+    text-transform:uppercase;font-weight:700;color:#07131a;
+    background:linear-gradient(180deg,#8ffff0,#39d6b6);border:none;border-radius:8px;padding:9px 14px}
+  #talkPanel button.ghost{background:transparent;color:var(--ink);border:1px solid var(--edge);font-weight:400}
+  #talkPanel button:disabled{opacity:.35;cursor:not-allowed}
+  #talkPanel .foot{margin-top:10px;font-size:10px;color:var(--dim);letter-spacing:.06em}
+
+  #pauseScreen .panel{max-width:480px}
+  #pauseScreen h2{font-size:clamp(30px,5vw,54px);letter-spacing:.2em}
+
   /* ---------- Screens ---------- */
   .screen{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;
     align-items:center;justify-content:center;text-align:center;padding:30px;
@@ -149,6 +194,11 @@
   .sub{margin-top:16px;color:var(--dim);font-size:14px;letter-spacing:.1em}
   .statline{margin-top:22px;font-size:13px;color:var(--dim);letter-spacing:.12em}
   .statline b{color:var(--ink)}
+  .score{margin-top:14px;font-size:12px;letter-spacing:.18em;color:var(--dim);text-transform:uppercase}
+  .score b{font-size:26px;color:var(--gold);letter-spacing:.06em;display:block;margin-top:4px}
+  .grid2{margin-top:18px;display:grid;grid-template-columns:auto auto;gap:6px 26px;font-size:12px;
+    color:var(--dim);letter-spacing:.1em;text-align:left}
+  .grid2 b{color:var(--ink)}
 
   #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
     background:#070a12;z-index:40;color:var(--dim);font-size:12px;letter-spacing:.3em;transition:opacity .4s}
@@ -181,43 +231,92 @@
     <div class="hud-block">Crystals <b><span id="crystalCount">0</span>/6</b></div>
     <div class="hearts" id="hearts"></div>
     <div class="hud-block">Shards <b><span id="shardCount">0</span></b></div>
-    <div class="hud-block">Wisps down <b><span id="wispCount">0</span></b></div>
+    <div class="hud-block">Pick <b id="pickTier">Wood</b></div>
+    <div class="hud-block">Kills <b><span id="wispCount">0</span></b></div>
     <div class="hud-block" id="dayTag">Day <b><span id="dayNum">1</span></b><span id="skyIcon">☀</span></div>
     <div class="hud-block" id="heightTag">Alt <b><span id="alt">0</span></b></div>
   </div>
   <div id="timeBar"><i id="timeFill"></i></div>
+  <div id="bossBar">
+    <div class="name">The Void Lord</div>
+    <div id="bossTrack"><i id="bossFill"></i></div>
+    <div id="bossPhase">Phase I</div>
+  </div>
   <div id="crosshair"></div>
   <div id="toast"></div>
   <div id="bubbles"></div>
   <div id="hotbar"></div>
+  <div id="questTag">
+    <div class="qh">Quest</div>
+    <div class="qt" id="questText">—</div>
+    <div class="qp" id="questProg"></div>
+  </div>
+  <div id="miniWrap"><canvas id="minimap" width="132" height="132"></canvas><span>Voxel map</span></div>
 </div>
 
 <div id="craftPanel">
-  <h3>Craft — one recipe</h3>
+  <h3>Craft — three recipes</h3>
   <div class="recipe">
     <div class="ricon"></div>
     <div class="rmeta"><b>Lantern</b><span id="recipeCost">3 stone + 1 shard</span></div>
     <button id="craftBtn" type="button">Craft</button>
   </div>
-  <div class="craft-note">A lantern is a bright block: pick key <b>7</b> to place it, and it keeps a warm glow around itself. Press <b>C</b> to close.</div>
+  <div class="recipe" style="margin-top:9px">
+    <div class="ricon" style="background:linear-gradient(180deg,#d8dde4,#8d97a4);box-shadow:0 0 18px rgba(160,180,200,.35)"></div>
+    <div class="rmeta"><b>Stone pickaxe</b><span id="pick1Cost">3 stone + 2 wood</span></div>
+    <button id="pick1Btn" type="button">Craft</button>
+  </div>
+  <div class="recipe" style="margin-top:9px">
+    <div class="ricon" style="background:linear-gradient(180deg,#b6f4ff,#4fc7e8);box-shadow:0 0 18px rgba(110,230,255,.45)"></div>
+    <div class="rmeta"><b>Crystal pickaxe</b><span id="pick2Cost">3 crystal ore + 3 emberstone</span></div>
+    <button id="pick2Btn" type="button">Craft</button>
+  </div>
+  <div class="craft-note">The pickaxe sets your <b>tier</b>. Stone mines emberstone; crystal mines crystal ore, and both mine faster. A lantern is a bright block: pick key <b>8</b> to place it. Press <b>C</b> to close.</div>
+</div>
+
+<div id="talkPanel">
+  <h3 id="talkName">Pip</h3>
+  <div class="body" id="talkBody"></div>
+  <div class="row">
+    <button id="tradeBtn" type="button">Trade</button>
+    <button id="questBtn" type="button">Take quest</button>
+    <button id="closeTalk" class="ghost" type="button">Close</button>
+  </div>
+  <div class="foot">E to talk · Q quest status</div>
+</div>
+
+<div class="screen" id="pauseScreen">
+  <div class="panel">
+    <h2>PAUSED</h2>
+    <p class="sub">The void waits. It is patient.</p>
+    <div class="grid2">
+      <span>Music</span><b id="pauseMusic">on</b>
+      <span>Pickaxe</span><b id="pausePick">Wood</b>
+      <span>Crystals</span><b><span id="pauseCrystals">0</span>/6</b>
+    </div>
+    <button class="btn" id="resumeBtn" type="button">Resume</button>
+  </div>
 </div>
 
 <div class="screen on" id="titleScreen">
   <h1 class="logo">UPFALL<span>a two-sided voxel sandbox</span></h1>
   <p class="lede">A rock hangs in the void. So does its mirror above you, crown-down.
-    Six <b>sky crystals</b> are scattered across both. Mine, build, and
-    <b>flip gravity</b> to cross the gap. By day three villagers gossip and sky-sheep
-    drift past; when night falls the <b>void wisps</b> come hunting — break them for
-    shards, then craft a lantern to keep the dark at bay.</p>
+    Six <b>sky crystals</b> are scattered across both islands and the <b>Ember Highlands</b>
+    hanging past the sky rim. Mine, build, and <b>flip gravity</b> to cross the gap.
+    Three villagers trade and keep quests; slimes hop by day, sky-bats wheel at night,
+    and a stone golem grinds around the embers. Take the fifth crystal and the
+    <b>Void Lord</b> wakes — break it, and the altar opens a way out.</p>
   <div class="keys">
     <i>W A S D</i><span>move</span>
     <i>Mouse</i><span>look (click to lock)</span>
     <i>Space</i><span>jump</span>
     <i>G</i><span>flip gravity</span>
-    <i>Left click</i><span>mine block / strike a wisp</span>
+    <i>Left click</i><span>mine / strike a mob or the boss</span>
     <i>Right click</i><span>place block</span>
-    <i>1 – 7</i><span>choose block</span>
+    <i>1 – 9</i><span>choose block</span>
     <i>C</i><span>crafting panel</span>
+    <i>E</i><span>talk: trade &amp; quest</span>
+    <i>P / M</i><span>pause / music</span>
   </div>
   <button class="btn" id="startBtn" type="button">Start</button>
 </div>
@@ -225,14 +324,20 @@
 <div class="screen" id="overScreen">
   <h2 class="end over">LOST TO THE VOID</h2>
   <p class="sub">The fall was longer than your hearts.</p>
-  <div class="statline">Crystals <b><span id="overCrystals">0</span>/6</b></div>
+  <div class="statline">Crystals <b><span id="overCrystals">0</span>/6</b> · Mobs down <b><span id="overMobs">0</span></b></div>
   <button class="btn" id="restartBtn" type="button">Try again</button>
 </div>
 
 <div class="screen" id="winScreen">
-  <h2 class="end win">ALL SIX FOUND</h2>
-  <p class="sub">Both islands are yours, top and bottom.</p>
-  <div class="statline">Time <b><span id="winTime">0:00</span></b></div>
+  <h2 class="end win">THROUGH THE PORTAL</h2>
+  <p class="sub">The Void Lord is down and the altar is awake.</p>
+  <div class="grid2">
+    <span>Time</span><b id="winTime">0:00</b>
+    <span>Crystals</span><b id="winCrystals">6/6</b>
+    <span>Mobs down</span><b id="winMobs">0</b>
+    <span>Hearts left</span><b id="winHearts">3</b>
+  </div>
+  <div class="score">Score<b id="winScore">0</b></div>
   <button class="btn" id="againBtn" type="button">Play again</button>
 </div>
 

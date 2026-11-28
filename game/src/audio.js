@@ -138,6 +138,11 @@ export function sfxVillagerBlip() {
   tone(700, 0.1, { type: 'sine', gain: 0.07, at: 0.08 });
 }
 
+export function sfxDayPad() {
+  if (!ctx) return;
+  tone(392, 1.0, { type: 'sine', gain: 0.06 });
+}
+
 export function sfxNightSting() {
   if (!ctx) return;
   noise(1.4, { filter: 'lowpass', freq: 380, gain: 0.16, decay: 1.3 });
@@ -152,4 +157,144 @@ export function sfxWispPop() {
   noise(0.3, { filter: 'bandpass', freq: 1200, q: 1.4, gain: 0.24, decay: 0.26 });
   tone(420, 0.3, { type: 'triangle', gain: 0.14, glide: 96 });
   tone(880, 0.18, { type: 'sine', gain: 0.05, glide: 220 });
+}
+
+// ---------------------------------------------------------------- round three
+export function sfxPickTier() {
+  if (!ctx) return;
+  [523, 784, 1046].forEach((f, i) => tone(f, 0.3, { type: 'triangle', gain: 0.14, at: i * 0.07 }));
+}
+
+export function sfxDeny() {
+  if (!ctx) return;
+  tone(220, 0.16, { type: 'square', gain: 0.09, glide: 140 });
+}
+
+export function sfxTrade() {
+  if (!ctx) return;
+  tone(660, 0.14, { type: 'triangle', gain: 0.12 });
+  tone(990, 0.2, { type: 'sine', gain: 0.09, at: 0.08 });
+}
+
+export function sfxQuest() {
+  if (!ctx) return;
+  [523, 659, 784, 1046, 1318].forEach((f, i) =>
+    tone(f, 0.5, { type: 'sine', gain: 0.12, at: i * 0.09 }),
+  );
+}
+
+export function sfxPortal() {
+  if (!ctx) return;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(1.2);
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 3;
+  bp.frequency.setValueAtTime(300, now());
+  bp.frequency.exponentialRampToValueAtTime(2400, now() + 1.1);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, now());
+  g.gain.exponentialRampToValueAtTime(0.3, now() + 0.2);
+  g.gain.exponentialRampToValueAtTime(0.0001, now() + 1.15);
+  src.connect(bp).connect(g).connect(master);
+  src.start();
+  src.stop(now() + 1.2);
+  [392, 523, 659, 784].forEach((f, i) =>
+    tone(f, 0.9, { type: 'sine', gain: 0.11, at: i * 0.1 }),
+  );
+}
+
+export function sfxBossRoar() {
+  if (!ctx) return;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(1.0);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(900, now());
+  lp.frequency.exponentialRampToValueAtTime(160, now() + 0.9);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, now());
+  g.gain.exponentialRampToValueAtTime(0.28, now() + 0.12);
+  g.gain.exponentialRampToValueAtTime(0.0001, now() + 0.95);
+  src.connect(lp).connect(g).connect(master);
+  src.start();
+  src.stop(now() + 1.0);
+  tone(78, 0.9, { type: 'sawtooth', gain: 0.12, glide: 42 });
+}
+
+export function sfxBossOrb() {
+  if (!ctx) return;
+  tone(300, 0.22, { type: 'triangle', gain: 0.1, glide: 620 });
+}
+
+export function sfxBossHit() {
+  if (!ctx) return;
+  noise(0.18, { filter: 'bandpass', freq: 520, q: 1.8, gain: 0.3, decay: 0.15 });
+  tone(180, 0.18, { type: 'square', gain: 0.09, glide: 120 });
+}
+
+// ---------------------------------------------------------------- ambient music
+// A slow four-note pad under everything, muted by M. It fades out on the ending screens.
+let ambient = null;
+let ambientOn = true;
+let ambientStep = 0;
+const SCALE = [196, 233.08, 261.63, 293.66, 349.23, 392];
+
+function ambientVoice() {
+  if (!ctx) return null;
+  const o = ctx.createOscillator();
+  o.type = 'sine';
+  const o2 = ctx.createOscillator();
+  o2.type = 'triangle';
+  const g = ctx.createGain();
+  g.gain.value = 0.0001;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 900;
+  o.connect(g);
+  o2.connect(g);
+  g.connect(lp).connect(master);
+  return { o, o2, g };
+}
+
+function scheduleAmbient() {
+  if (!ctx || !ambient || !ambientOn) return;
+  const t = now() + 0.15;
+  const { o, o2, g } = ambient;
+  const note = SCALE[ambientStep % SCALE.length] / (ambientStep % 8 < 4 ? 1 : 2);
+  o.frequency.setValueAtTime(note, t);
+  o2.frequency.setValueAtTime(note * 1.5, t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.05, t + 1.4);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 4.6);
+  ambientStep += 1;
+}
+
+export function startAmbient() {
+  if (!ctx) return;
+  if (!ambient) {
+    ambient = ambientVoice();
+    if (!ambient) return;
+    ambient.o.start();
+    ambient.o2.start();
+    setInterval(scheduleAmbient, 4200);
+  }
+  scheduleAmbient();
+}
+
+export function toggleAmbient() {
+  ambientOn = !ambientOn;
+  if (!ctx || !ambient) return ambientOn;
+  ambient.g.gain.cancelScheduledValues(now());
+  ambient.g.gain.exponentialRampToValueAtTime(0.0001, now() + 0.4);
+  if (ambientOn) scheduleAmbient();
+  return ambientOn;
+}
+
+export function ambientEnabled() { return ambientOn; }
+
+export function stopAmbient() {
+  if (!ctx || !ambient) return;
+  ambient.g.gain.cancelScheduledValues(now());
+  ambient.g.gain.exponentialRampToValueAtTime(0.0001, now() + 0.6);
 }

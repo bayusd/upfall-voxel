@@ -6,12 +6,22 @@ import {
 } from './world.js';
 import {
   initAudio, sfxBreak, sfxPlace, sfxPickup, sfxFlip, sfxHurt, sfxOver, sfxWin,
-  sfxNightSting,
+  sfxNightSting, sfxMobHit, sfxPickTier, sfxDeny, sfxTrade, sfxQuest, sfxPortal,
+  startAmbient, toggleAmbient, ambientEnabled,
 } from './audio.js';
 import {
   initNPCs, updateNPCs, tryHitWisp, flipGravity as flipMobGravity,
   resetNPCs, poseVillage, poseNight, poseFlip, aliveWispCount, debugState, floorAt,
+  villagerNear, allVillagers, summonWispsAt,
 } from './npcs.js';
+import {
+  initMobs, updateMobs, resetMobs, tryHitMob, mobKills, mobCount, posedGolem,
+} from './mobs.js';
+import {
+  initBoss, updateBoss, resetBoss, wakeBoss, tryHitBoss, bossAlive, bossHp, bossPhase,
+  poseBoss, bossPos,
+} from './boss.js';
+import { EMBER, EMBER_CRYSTAL, PAD, PAD_TARGET, ALTAR, ARENA } from './biomes.js';
 
 const THREE = window.THREE;
 
@@ -82,17 +92,17 @@ function glowSprite(color = 0x8ff4ff, warm = false) {
   return m;
 }
 
+// Four float over the two mirrored islands, one is sealed inside the Ember Highlands, and
+// the sixth falls out of the Void Lord. Six in all.
 const crystalSpots = [
   // [x, z, onSky]
-  [33, 63, false], [62, 60, false], [47, 30, false],
-  [33, 63, true], [62, 60, true], [47, 30, true],
+  [33, 63, false], [62, 60, false],
+  [33, 63, true], [62, 60, true],
 ];
 
 const crystals = [];
-for (const [cx, cz, sky] of crystalSpots) {
-  const top = groundTop(cx, cz);
-  if (top < 0) continue;
-  const y = sky ? 2 * MIRROR - top + 0.5 : top + 1.5;
+function addCrystal(cx, cy, cz) {
+  const y = cy;
   const g = new THREE.Group();
   g.position.set(cx + 0.5, y, cz + 0.5);
   const core = new THREE.Mesh(
@@ -110,8 +120,18 @@ for (const [cx, cz, sky] of crystalSpots) {
   glow.material.opacity = 0.7;
   g.add(core, halo, glow);
   crystalGroup.add(g);
-  crystals.push({ group: g, core, halo, glow, taken: false, base: y });
+  const c = { group: g, core, halo, glow, taken: false, base: y };
+  crystals.push(c);
+  return c;
 }
+
+for (const [cx, cz, sky] of crystalSpots) {
+  const top = groundTop(cx, cz);
+  if (top < 0) continue;
+  addCrystal(cx, sky ? 2 * MIRROR - top + 0.5 : top + 1.5, cz);
+}
+// the hidden one, inside the Ember Highlands pocket
+addCrystal(EMBER_CRYSTAL.x, EMBER_CRYSTAL.y, EMBER_CRYSTAL.z);
 
 // ---------------------------------------------------------------- flip gates
 const gateGroup = new THREE.Group();
@@ -138,6 +158,39 @@ const gates = [];
     gateGroup.add(ring, inner);
     gates.push({ pos: ring.position.clone(), ring, inner });
   }
+}
+
+// ---------------------------------------------------------------- the altar portal
+// A gate on the Ember Highlands that only answers once the sixth crystal is home.
+const portal = { group: new THREE.Group(), active: false, pos: new THREE.Vector3() };
+{
+  const py = ALTAR.y - 1.6;
+  portal.pos.set(ALTAR.x + 0.5, py, ALTAR.z + 0.5);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.35, 0.16, 8, 28),
+    new THREE.MeshBasicMaterial({ color: 0x3b3352, transparent: true, opacity: 0.9 }),
+  );
+  const inner = new THREE.Mesh(
+    new THREE.CircleGeometry(1.3, 28),
+    new THREE.MeshBasicMaterial({ color: 0x1a1630, transparent: true, opacity: 0.35,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  const halo = glowSprite(0xa07bff);
+  halo.scale.set(6, 6, 1);
+  halo.material.opacity = 0.1;
+  portal.group.add(ring, inner, halo);
+  portal.ring = ring; portal.inner = inner; portal.halo = halo;
+  portal.group.position.copy(portal.pos);
+  portal.group.lookAt(ALTAR.x + 0.5, py, ALTAR.z - 4);
+  scene.add(portal.group);
+}
+
+function setPortalActive(on) {
+  portal.active = on;
+  portal.ring.material.color.setHex(on ? 0xc6a6ff : 0x3b3352);
+  portal.inner.material.color.setHex(on ? 0x8a5cff : 0x1a1630);
+  portal.inner.material.opacity = on ? 0.5 : 0.35;
+  portal.halo.material.opacity = on ? 0.55 : 0.1;
 }
 
 // ---------------------------------------------------------------- lantern glows
@@ -217,6 +270,7 @@ const player = {
 
 const STARTER = {
   [B.GRASS]: 12, [B.DIRT]: 8, [B.STONE]: 6, [B.WOOD]: 4, [B.LEAVES]: 4, [B.ORE]: 2, [B.LANTERN]: 0,
+  [B.EMBER]: 0, [B.COAL]: 0, [B.CRYSTAL_ORE]: 0, [B.CLOUD]: 0, [B.PAD]: 0,
 };
 
 const state = {
@@ -235,6 +289,22 @@ const state = {
   timeOfDay: 0,       // seconds into the 240s cycle
   dayNum: 1,
   night: false,
+  pickTier: 0,        // 0 wood, 1 stone, 2 crystal
+  mobKills: 0,
+  mined: {},          // block type -> mined this run, for villager quests
+  paused: false,
+  bossAwake: false,
+  questVillager: null,
+  talkOpen: false,
+  musicOn: true,
+};
+
+const TIER_NAME = ['Wood', 'Stone', 'Crystal'];
+const PICK_NEEDS = { [B.EMBER]: 1, [B.CRYSTAL_ORE]: 2 };
+const HARDNESS = {
+  [B.GRASS]: 0.22, [B.DIRT]: 0.22, [B.LEAVES]: 0.2, [B.STONE]: 0.3, [B.ORE]: 0.34,
+  [B.EMBER]: 0.5, [B.COAL]: 0.38, [B.CRYSTAL_ORE]: 0.55, [B.CLOUD]: 0.18, [B.PAD]: 0.2,
+  [B.LANTERN]: 0.25, [B.WOOD]: 0.26,
 };
 
 // ---------------------------------------------------------------- day / night
@@ -281,10 +351,36 @@ const HUD = {
   craft: document.getElementById('craftPanel'),
   recipeCost: document.getElementById('recipeCost'),
   craftBtn: document.getElementById('craftBtn'),
+  pickTier: document.getElementById('pickTier'),
+  pick1Cost: document.getElementById('pick1Cost'),
+  pick2Cost: document.getElementById('pick2Cost'),
+  bossBar: document.getElementById('bossBar'),
+  bossFill: document.getElementById('bossFill'),
+  bossPhase: document.getElementById('bossPhase'),
+  questTag: document.getElementById('questTag'),
+  questText: document.getElementById('questText'),
+  questProg: document.getElementById('questProg'),
+  minimap: document.getElementById('minimap'),
+  pause: document.getElementById('pauseScreen'),
+  pauseMusic: document.getElementById('pauseMusic'),
+  pausePick: document.getElementById('pausePick'),
+  pauseCrystals: document.getElementById('pauseCrystals'),
+  talk: document.getElementById('talkPanel'),
+  talkName: document.getElementById('talkName'),
+  talkBody: document.getElementById('talkBody'),
+  tradeBtn: document.getElementById('tradeBtn'),
+  questBtn: document.getElementById('questBtn'),
+  winCrystals: document.getElementById('winCrystals'),
+  winMobs: document.getElementById('winMobs'),
+  winHearts: document.getElementById('winHearts'),
+  winScore: document.getElementById('winScore'),
+  overMobs: document.getElementById('overMobs'),
 };
 
-// hotbar: six mined blocks plus the crafted lantern
-const order = [B.GRASS, B.DIRT, B.STONE, B.WOOD, B.LEAVES, B.ORE, B.LANTERN];
+// hotbar: the blocks this round is played with, nine slots on keys 1-9
+const order = [
+  B.GRASS, B.STONE, B.WOOD, B.EMBER, B.COAL, B.CRYSTAL_ORE, B.CLOUD, B.LANTERN, B.PAD,
+];
 const slotEls = [];
 order.forEach((type, i) => {
   const el = document.createElement('div');
@@ -317,8 +413,27 @@ function renderHotbar() {
 function renderStats() {
   HUD.crystals.textContent = String(state.got);
   HUD.shards.textContent = String(state.shards);
-  HUD.wisps.textContent = String(state.wispKills);
+  HUD.wisps.textContent = String(state.wispKills + state.mobKills);
   HUD.dayNum.textContent = String(state.dayNum);
+  if (HUD.pickTier) HUD.pickTier.textContent = TIER_NAME[state.pickTier];
+}
+
+function renderPick() {
+  if (HUD.pickTier) HUD.pickTier.textContent = TIER_NAME[state.pickTier];
+  if (HUD.pausePick) HUD.pausePick.textContent = TIER_NAME[state.pickTier];
+}
+
+function renderQuest() {
+  const v = state.questVillager;
+  if (!v || v.questState === 'done') {
+    HUD.questTag.classList.remove('on');
+    return;
+  }
+  HUD.questTag.classList.add('on');
+  HUD.questText.textContent = v.quest.title;
+  const q = v.quest;
+  const have = questProgress(v);
+  HUD.questProg.textContent = have >= q.n ? 'Ready to claim — talk to ' + v.name : have + ' / ' + q.n;
 }
 
 function renderHearts() {
@@ -341,9 +456,50 @@ function renderGravity() {
 function updateCraftPanel() {
   if (!HUD.recipeCost) return;
   const stone = state.inv[B.STONE] || 0;
-  const ok = stone >= 3 && state.shards >= 1;
+  const wood = state.inv[B.WOOD] || 0;
+  const ember = state.inv[B.EMBER] || 0;
+  const core = state.inv[B.CRYSTAL_ORE] || 0;
+
+  const lanternOk = stone >= 3 && state.shards >= 1;
   HUD.recipeCost.textContent = `3 stone + 1 shard  (have ${stone} stone, ${state.shards} shards)`;
-  HUD.craftBtn.disabled = !ok;
+  HUD.craftBtn.disabled = !lanternOk;
+
+  const p1 = HUD.pick1Cost, b1 = document.getElementById('pick1Btn');
+  const p1Ok = state.pickTier < 1 && stone >= 3 && wood >= 2;
+  if (p1) p1.textContent = state.pickTier >= 1
+    ? 'crafted'
+    : `3 stone + 2 wood  (have ${stone} stone, ${wood} wood)`;
+  if (b1) b1.disabled = !p1Ok;
+
+  const p2 = HUD.pick2Cost, b2 = document.getElementById('pick2Btn');
+  const p2Ok = state.pickTier < 2 && core >= 3 && ember >= 3;
+  if (p2) p2.textContent = state.pickTier >= 2
+    ? 'crafted'
+    : `3 crystal ore + 3 emberstone  (have ${core} ore, ${ember} ember)`;
+  if (b2) b2.disabled = !p2Ok;
+}
+
+function craftPick(tier) {
+  if (tier === 1) {
+    if (state.pickTier >= 1) return;
+    if ((state.inv[B.STONE] || 0) < 3 || (state.inv[B.WOOD] || 0) < 2) {
+      toast('Need 3 stone and 2 wood'); sfxDeny(); return;
+    }
+    state.inv[B.STONE] -= 3;
+    state.inv[B.WOOD] -= 2;
+  } else {
+    if (state.pickTier >= 2) return;
+    if ((state.inv[B.CRYSTAL_ORE] || 0) < 3 || (state.inv[B.EMBER] || 0) < 3) {
+      toast('Need 3 crystal ore and 3 emberstone'); sfxDeny(); return;
+    }
+    state.inv[B.CRYSTAL_ORE] -= 3;
+    state.inv[B.EMBER] -= 3;
+  }
+  state.pickTier = tier;
+  renderHotbar();
+  renderPick();
+  sfxPickTier();
+  toast(tier === 1 ? 'Stone pickaxe — emberstone is mineable now' : 'Crystal pickaxe — crystal ore is mineable now', 2800);
 }
 
 function toggleCraft(force) {
@@ -374,6 +530,8 @@ function craftLantern() {
 }
 
 HUD.craftBtn.addEventListener('click', craftLantern);
+document.getElementById('pick1Btn').addEventListener('click', () => craftPick(1));
+document.getElementById('pick2Btn').addEventListener('click', () => craftPick(2));
 
 let toastTimer = 0;
 function toast(msg, ms = 1800) {
@@ -495,8 +653,32 @@ window.addEventListener('keydown', (e) => {
     if (k === 'Enter' || k === 'KeyR') restart();
     return;
   }
-  if (k === 'KeyG') { flipGravity(); return; }
+  if (k === 'KeyG') { if (!state.talkOpen && !state.paused) flipGravity(); return; }
   if (k === 'KeyC') { toggleCraft(); return; }
+  if (k === 'KeyP' || k === 'Escape') {
+    if (state.talkOpen) { closeTalk(); return; }
+    setPaused(!state.paused);
+    return;
+  }
+  if (k === 'KeyM') {
+    const on = toggleAmbient();
+    state.musicOn = on;
+    toast('Ambient music ' + (on ? 'on' : 'off'), 1400);
+    return;
+  }
+  if (k === 'KeyQ') {
+    const v = state.questVillager;
+    if (v) toast(v.quest.title + ' — ' + Math.min(questProgress(v), v.quest.n) + '/' + v.quest.n, 2400);
+    else toast('No active quest — press E near a villager', 2000);
+    return;
+  }
+  if (k === 'KeyE') {
+    if (state.talkOpen) { closeTalk(); return; }
+    const v = villagerNear(player.pos.x, player.pos.y + 1, player.pos.z, 3.8);
+    if (v) openTalk(v);
+    else toast('No one close enough to talk to', 1500);
+    return;
+  }
   if (k.startsWith('Digit')) {
     const n = Number(k.slice(5));
     if (n >= 1 && n <= order.length) selectSlot(n - 1);
@@ -539,17 +721,36 @@ function doBreak() {
       hit.x + 0.5 - origin.x, hit.y + 0.5 - origin.y, hit.z + 0.5 - origin.z,
     );
   }
+  // creatures first: the boss, then the round-three mobs, then the wisps
+  if (tryHitBoss(origin, dir, 22, state.pickTier >= 2 ? 2 : 1)) return 0.3;
+  if (tryHitMob(origin, dir, blockDist === Infinity ? 22 : blockDist + 0.4)) return 0.3;
   if (tryHitWisp(origin, dir, blockDist)) return 0.34;
-  if (!hit) return 0.19;
-  if (hit.y <= 1 || hit.y >= SIZE.SY - 2) return 0.19;
+  if (!hit) return swingDelay(null);
+  if (hit.y <= 1 || hit.y >= SIZE.SY - 2) return swingDelay(null);
+
+  const need = PICK_NEEDS[hit.type] || 0;
+  if (state.pickTier < need) {
+    sfxDeny();
+    toast(`A ${TIER_NAME[need]} pickaxe is needed for ${KIND[hit.type].name.toLowerCase()}`, 2200);
+    return 0.5;
+  }
+
   setBlock(hit.x, hit.y, hit.z, B.AIR);
   flushDirty();
   sfxBreak();
   if (hit.type === B.LANTERN) removeLanternGlow(hit.x, hit.y, hit.z);
   state.inv[hit.type] = (state.inv[hit.type] || 0) + 1;
+  state.mined[hit.type] = (state.mined[hit.type] || 0) + 1;
   renderHotbar();
   spawnPuff(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, hit.type);
-  return 0.19;
+  renderQuest();
+  return swingDelay(hit.type);
+}
+
+// Higher tiers mine faster; cloud and dirt stay quick whatever you hold.
+function swingDelay(type) {
+  const base = type === null ? 0.19 : (HARDNESS[type] ?? 0.3);
+  return base / (1 + state.pickTier * 0.8);
 }
 
 function tryPlace() {
@@ -599,6 +800,144 @@ function spawnPuff(x, y, z, type) {
   }
 }
 
+// A generic colour burst: mob deaths, boss hits, quest rewards.
+function spawnBurst(x, y, z, color = 0xffffff, n = 10) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.1, 0.1),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 }),
+    );
+    m.position.set(x + (Math.random() - 0.5) * 0.7, y + (Math.random() - 0.5) * 0.7, z + (Math.random() - 0.5) * 0.7);
+    scene.add(m);
+    puffs.push({
+      mesh: m, life: 0.8,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3.4, (Math.random() - 0.5) * 4),
+    });
+  }
+}
+
+// ---------------------------------------------------------------- villagers: trade / quest
+function questProgress(v) {
+  const q = v.quest;
+  const now = q.kind === 'kill' ? state.mobKills + state.wispKills : (state.mined[q.type] || 0);
+  return Math.max(0, now - (q.baseline || 0));
+}
+
+function haveGive(give) {
+  if (give.shards) return state.shards >= give.shards;
+  return (state.inv[give.type] || 0) >= give.n;
+}
+
+function takeGive(give) {
+  if (give.shards) state.shards -= give.shards;
+  else state.inv[give.type] -= give.n;
+}
+
+function giveGet(get) {
+  if (get.shards) state.shards += get.shards;
+  else state.inv[get.type] = (state.inv[get.type] || 0) + get.n;
+}
+
+function tradeLabel(give, get) {
+  const a = give.shards ? give.shards + ' shards' : give.n + ' ' + KIND[give.type].name.toLowerCase();
+  const b = get.shards ? get.shards + ' shards' : get.n + ' ' + KIND[get.type].name.toLowerCase();
+  return a + ' → ' + b;
+}
+
+function openTalk(v) {
+  state.talkVillager = v;
+  state.talkOpen = true;
+  HUD.talk.classList.add('on');
+  state.craftOpen = false;
+  HUD.craft.classList.remove('on');
+  mouse.left = mouse.right = false;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  HUD.talkName.textContent = v.name;
+  renderTalk();
+}
+
+function renderTalk() {
+  const v = state.talkVillager;
+  if (!v) return;
+  const q = v.quest;
+  const prog = questProgress(v);
+  let body = `“${v.lines[0]}”<br><br><b>Trade:</b> ${tradeLabel(v.trade.give, v.trade.get)}`;
+  if (v.questState === 'idle') body += `<br><b>Quest:</b> ${q.text}`;
+  else if (v.questState === 'active') body += `<br><b>Quest:</b> ${q.title} — ${Math.min(prog, q.n)} / ${q.n}`;
+  else body += `<br><b>Quest:</b> ${q.title} — complete.`;
+  HUD.talkBody.innerHTML = body;
+
+  HUD.tradeBtn.disabled = !haveGive(v.trade.give);
+  HUD.tradeBtn.textContent = 'Trade: ' + tradeLabel(v.trade.give, v.trade.get);
+  if (v.questState === 'idle') { HUD.questBtn.textContent = 'Take quest'; HUD.questBtn.disabled = false; }
+  else if (v.questState === 'active') {
+    HUD.questBtn.textContent = prog >= q.n ? 'Claim reward' : 'Not ready';
+    HUD.questBtn.disabled = prog < q.n;
+  } else { HUD.questBtn.textContent = 'Quest done'; HUD.questBtn.disabled = true; }
+}
+
+function doTrade() {
+  const v = state.talkVillager;
+  if (!v || !haveGive(v.trade.give)) { sfxDeny(); return; }
+  takeGive(v.trade.give);
+  giveGet(v.trade.get);
+  sfxTrade();
+  renderHotbar(); renderStats(); renderTalk();
+  toast('Traded with ' + v.name, 1600);
+}
+
+function doQuest() {
+  const v = state.talkVillager;
+  if (!v) return;
+  const q = v.quest;
+  if (v.questState === 'idle') {
+    v.questState = 'active';
+    q.baseline = q.kind === 'kill' ? state.mobKills + state.wispKills : (state.mined[q.type] || 0);
+    state.questVillager = v;
+    sfxQuest();
+    renderQuest();
+    toast('Quest taken: ' + q.title, 2400);
+  } else if (v.questState === 'active' && questProgress(v) >= q.n) {
+    v.questState = 'done';
+    giveGet(q.reward);
+    sfxQuest();
+    spawnBurst(player.pos.x, player.pos.y + 1.2, player.pos.z, 0xffe08a, 18);
+    if (state.questVillager === v) state.questVillager = null;
+    renderHotbar(); renderStats(); renderQuest();
+    toast('Quest complete: ' + q.title, 2600);
+  } else {
+    sfxDeny();
+  }
+  renderTalk();
+}
+
+function closeTalk() {
+  state.talkOpen = false;
+  HUD.talk.classList.remove('on');
+  state.talkVillager = null;
+}
+
+HUD.tradeBtn.addEventListener('click', doTrade);
+HUD.questBtn.addEventListener('click', doQuest);
+HUD.closeTalkBtn = document.getElementById('closeTalk');
+HUD.closeTalkBtn.addEventListener('click', closeTalk);
+
+// ---------------------------------------------------------------- pause
+function setPaused(on) {
+  if (state.mode !== 'playing') return;
+  state.paused = on;
+  HUD.pause.classList.toggle('on', on);
+  if (on) {
+    mouse.left = mouse.right = false;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    HUD.pauseMusic.textContent = ambientEnabled() ? 'on' : 'off';
+    HUD.pausePick.textContent = TIER_NAME[state.pickTier];
+    HUD.pauseCrystals.textContent = String(state.got);
+  } else {
+    lock();
+  }
+}
+
 function flipGravity() {
   if (state.mode !== 'playing') return;
   player.gravity *= -1;
@@ -612,12 +951,19 @@ function flipGravity() {
 }
 
 // ---------------------------------------------------------------- game flow
+const BASE_CRYSTALS = crystals.length;
+
 function resetWorld() {
   // rebuild the terrain to its generated state (undo mined/built blocks)
   for (let i = 0; i < crystals.length; i++) {
     const c = crystals[i];
     c.taken = false;
     c.group.visible = true;
+  }
+  // the sixth crystal is spawned at run time, so a restart drops it again
+  for (let i = crystals.length - 1; i >= BASE_CRYSTALS; i--) {
+    crystalGroup.remove(crystals[i].group);
+    crystals.splice(i, 1);
   }
   clearLanternGlows();
   regenerate();
@@ -652,7 +998,22 @@ function startGame() {
   state.dayNum = 1;
   state.night = false;
   state.craftOpen = false;
+  state.pickTier = 0;
+  state.mobKills = 0;
+  state.mined = {};
+  state.paused = false;
+  state.bossAwake = false;
+  state.questVillager = null;
+  state.talkOpen = false;
+  state.musicOn = true;
+  setPortalActive(false);
+  resetBoss();
+  resetMobs();
+  closeTalk();
+  HUD.pause.classList.remove('on');
   HUD.craft.classList.remove('on');
+  renderPick();
+  renderQuest();
   renderHotbar();
   renderStats();
   renderHearts();
@@ -666,7 +1027,8 @@ function startGame() {
   HUD.root.classList.add('on');
   HUD.loading.classList.add('gone');
   lock();
-  toast('Six sky crystals. Mine, build, and press G', 3200);
+  startAmbient();
+  toast('Six crystals. Craft a pick, and press E to talk', 3400);
 }
 
 function restart() {
@@ -678,16 +1040,25 @@ function gameOver() {
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   HUD.root.classList.remove('on');
   HUD.overCrystals.textContent = String(state.got);
+  if (HUD.overMobs) HUD.overMobs.textContent = String(state.mobKills + state.wispKills);
   HUD.over.classList.add('on');
   sfxOver();
 }
 
 function win() {
+  if (state.mode !== 'playing') return;
   state.mode = 'win';
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   HUD.root.classList.remove('on');
   const s = Math.floor(state.elapsed);
   HUD.winTime.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  const kills = state.mobKills + state.wispKills;
+  HUD.winCrystals.textContent = state.got + '/6';
+  HUD.winMobs.textContent = String(kills);
+  HUD.winHearts.textContent = String(state.hearts);
+  const score = state.got * 100 + kills * 25 + state.hearts * 75
+    + Math.max(0, 900 - Math.floor(state.elapsed) * 2);
+  HUD.winScore.textContent = String(score);
   HUD.win.classList.add('on');
   sfxWin();
 }
@@ -784,6 +1155,67 @@ function respawn() {
   player.invuln = 1.0;
 }
 
+// ---------------------------------------------------------------- portal / pad / boss hud
+function activatePortal() {
+  setPortalActive(true);
+  sfxPortal();
+  toast('The altar is awake — step through the portal', 3600);
+}
+
+function updatePortal(dt, t) {
+  portal.ring.rotation.z += dt * 0.5;
+  portal.inner.rotation.z -= dt * 0.8;
+  const pulse = 1 + Math.sin(t * 2.4) * 0.05;
+  portal.inner.scale.setScalar(pulse);
+  portal.halo.material.opacity = (portal.active ? 0.45 : 0.1) + Math.sin(t * 3) * 0.06;
+  if (portal.active) {
+    const dx = portal.pos.x - player.pos.x;
+    const dy = portal.pos.y - (player.pos.y + 0.9);
+    const dz = portal.pos.z - player.pos.z;
+    if (dx * dx + dy * dy + dz * dz < 2.6) win();
+  }
+}
+
+// Gust pad: step on it and it throws you at the Ember Highlands.
+let padCool = 0;
+function updatePad() {
+  if (padCool > 0) { padCool -= 0.016; return; }
+  const bx = Math.floor(PAD.x), by = Math.floor(PAD.y), bz = Math.floor(PAD.z);
+  if (getBlock(bx, by, bz) !== B.PAD && getBlock(bx, by - 1, bz) !== B.PAD) return;
+  const d = Math.hypot(player.pos.x - (bx + 0.5), player.pos.z - (bz + 0.5),
+    player.pos.y - (by + 0.5));
+  if (d > 2.2) return;
+  padCool = 2.4;
+  const dx = PAD_TARGET.x - player.pos.x;
+  const dz = PAD_TARGET.z - player.pos.z;
+  const len = Math.hypot(dx, dz) || 1;
+  player.vel.x = (dx / len) * 15;
+  player.vel.z = (dz / len) * 15;
+  player.vel.y = player.gravity * 1.4;
+  sfxFlip(true);
+  flash(0.16);
+  toast('Gust pad — hold on', 1600);
+}
+
+function updateBossHud() {
+  const s = bossHp();
+  const show = !!s && s.alive;
+  HUD.bossBar.classList.toggle('on', show);
+  if (!show) return;
+  HUD.bossFill.style.width = ((s.hp / s.maxHp) * 100).toFixed(1) + '%';
+  HUD.bossPhase.textContent = 'Phase ' + ['I', 'II', 'III'][s.phase - 1];
+}
+
+function maybeWakeBoss() {
+  if (state.bossAwake) return;
+  const nearAltar = Math.hypot(player.pos.x - ALTAR.x, player.pos.z - ALTAR.z) < 9
+    && player.pos.y > MIRROR;
+  if (state.got >= 5 || (nearAltar && state.got >= 1)) {
+    state.bossAwake = true;
+    wakeBoss();
+  }
+}
+
 function updateCrystals(dt, t) {
   for (const c of crystals) {
     if (c.taken) continue;
@@ -801,7 +1233,8 @@ function updateCrystals(dt, t) {
       sfxPickup(state.got);
       flash(0.18);
       toast('Sky crystal ' + state.got + '/6', 1600);
-      if (state.got >= 6) win();
+      if (state.got >= 6) activatePortal();
+      else if (state.got >= 5) maybeWakeBoss();
     }
   }
 }
@@ -910,6 +1343,85 @@ function damagePlayer(amount = 1) {
   }
 }
 
+// ---------------------------------------------------------------- minimap
+// One small canvas: the ground island's surface, the Ember Highlands laid over it, and
+// live dots for the player, crystals, villagers, mobs and the boss.
+const mini = { base: null, acc: 0, ctx: null };
+const MINI_N = 132;
+function buildMiniBase() {
+  const c = document.createElement('canvas');
+  c.width = c.height = MINI_N;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(6,9,16,0.9)';
+  g.fillRect(0, 0, MINI_N, MINI_N);
+  const cell = 3;
+  for (let px = 0; px < MINI_N; px += cell) {
+    for (let pz = 0; pz < MINI_N; pz += cell) {
+      const wx = Math.floor((px / MINI_N) * SIZE.SX);
+      const wz = Math.floor((pz / MINI_N) * SIZE.SZ);
+      let type = B.AIR;
+      for (let y = MIRROR - 1; y > 1; y--) {
+        const b = getBlock(wx, y, wz);
+        if (b !== B.AIR) { type = b; break; }
+      }
+      if (type === B.AIR) {
+        for (let y = SIZE.SY - 2; y > MIRROR; y--) {
+          const b = getBlock(wx, y, wz);
+          if (b !== B.AIR) { type = b; break; }
+        }
+      }
+      if (type === B.AIR) continue;
+      const k = KIND[type];
+      const hex = '#' + (((k.top !== undefined ? k.top : k.color)) >>> 0).toString(16).padStart(6, '0');
+      g.fillStyle = hex;
+      g.globalAlpha = 0.55;
+      g.fillRect(px, pz, cell, cell);
+      g.globalAlpha = 1;
+    }
+  }
+  mini.base = c;
+}
+
+function miniXY(x, z) {
+  return [(x / SIZE.SX) * MINI_N, (z / SIZE.SZ) * MINI_N];
+}
+
+function updateMinimap() {
+  if (!HUD.minimap) return;
+  if (!mini.ctx) mini.ctx = HUD.minimap.getContext('2d');
+  if (!mini.base) buildMiniBase();
+  const g = mini.ctx;
+  g.clearRect(0, 0, MINI_N, MINI_N);
+  g.drawImage(mini.base, 0, 0);
+
+  for (const c of crystals) {
+    if (c.taken) continue;
+    const [px, pz] = miniXY(c.group.position.x, c.group.position.z);
+    g.fillStyle = '#8ff4ff';
+    g.beginPath(); g.arc(px, pz, 2.2, 0, 7); g.fill();
+  }
+  for (const v of allVillagers()) {
+    const [px, pz] = miniXY(v.x, v.z);
+    g.fillStyle = '#7dffd1';
+    g.fillRect(px - 1.5, pz - 1.5, 3, 3);
+  }
+  const bp = bossPos();
+  if (bossAlive() && bp) {
+    const [px, pz] = miniXY(bp.x, bp.z);
+    g.fillStyle = '#ff5e7a';
+    g.beginPath(); g.arc(px, pz, 3.4, 0, 7); g.fill();
+  }
+  const [px, pz] = miniXY(player.pos.x, player.pos.z);
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(px, pz, 2.6, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.55)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(px, pz);
+  g.lineTo(px - Math.sin(player.yaw) * 8, pz - Math.cos(player.yaw) * 8);
+  g.stroke();
+}
+
 let altText = 0;
 function updateHUD(dt) {
   altText += dt;
@@ -924,6 +1436,12 @@ function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
+  if (state.paused) {
+    updateCamera(dt);
+    renderer.render(scene, camera);
+    return;
+  }
+
   updateDayNight(dt);
 
   if (state.mode === 'playing') {
@@ -931,10 +1449,13 @@ function loop() {
     updatePlayer(dt);
     updateCrystals(dt, t);
     updateGates(dt, t);
+    updatePortal(dt, t);
+    updatePad();
+    maybeWakeBoss();
 
     if (placeCooldown > 0) placeCooldown -= dt;
     if (state.gateCool > 0) state.gateCool -= dt;
-    if (mouse.left && state.locked && !state.craftOpen) {
+    if (mouse.left && state.locked && !state.craftOpen && !state.talkOpen) {
       breakTimer -= dt;
       if (breakTimer <= 0) breakTimer = doBreak();
     }
@@ -949,16 +1470,30 @@ function loop() {
       }
     }
     updateGates(dt, t);
+    updatePortal(dt, t);
     hideHighlight();
   }
 
   updateNPCs(dt, t, {
     night: state.night,
-    playing: state.mode === 'playing',
+    playing: state.mode === 'playing' && !state.talkOpen,
     player,
     camera,
     t,
   });
+
+  updateMobs(dt, t, {
+    night: state.night,
+    playing: state.mode === 'playing' && !state.talkOpen,
+    player,
+  });
+
+  updateBoss(dt, t, {
+    playing: state.mode === 'playing' && !state.talkOpen,
+    player,
+  });
+  updateBossHud();
+  updateMinimap();
 
   updatePuffs(dt);
   for (const d of debris) {
@@ -1002,7 +1537,42 @@ initNPCs({
   bubbles: document.getElementById('bubbles'),
   onPlayerHit: () => damagePlayer(1),
   onShard: () => { state.shards += 1; renderStats(); },
-  onWispKilled: () => { state.wispKills += 1; renderStats(); },
+  onWispKilled: () => { state.wispKills += 1; renderStats(); renderQuest(); },
+});
+
+initMobs({
+  scene,
+  player,
+  onPlayerHit: () => damagePlayer(1),
+  onMobHit: () => sfxMobHit(),
+  onMobKilled: () => { state.mobKills += 1; renderStats(); renderQuest(); },
+  onDrop: (type, n) => {
+    state.inv[type] = (state.inv[type] || 0) + n;
+    renderHotbar();
+    toast('Picked up ' + n + ' ' + KIND[type].name.toLowerCase(), 1500);
+  },
+  onBurst: (x, y, z, color, n) => spawnBurst(x, y, z, color, n),
+});
+
+initBoss({
+  scene,
+  player,
+  onWake: () => { toast('THE VOID LORD WAKES', 3000); flash(0.4); },
+  onPhase: (p) => toast('Void Lord — phase ' + p, 2000),
+  onPlayerHit: () => damagePlayer(1),
+  onOrbHit: () => damagePlayer(1),
+  onAura: () => damagePlayer(1),
+  onHit: (x, y, z) => spawnBurst(x, y, z, 0xc6a6ff, 6),
+  onBossDead: (x, y, z) => {
+    state.mobKills += 1;
+    spawnBurst(x, y, z, 0xa07bff, 40);
+    spawnBurst(x, y + 1, z, 0xffe08a, 20);
+    addCrystal(Math.floor(x), y - 1.6, Math.floor(z));
+    renderStats();
+    toast('The Void Lord falls — its crystal drifts free', 4000);
+  },
+  summonWisps: (n, x, y, z) => summonWispsAt(x, y, z, n),
+  gravityTrap: () => { flipGravity(); toast('The Void Lord turns the sky over', 2200); },
 });
 updateCamera(0);
 loop();
@@ -1143,6 +1713,79 @@ function pose(name) {
     state.wispKills = 1;
     renderStats();
     renderHearts();
+  } else if (name === 'ember') {
+    state.timeOfDay = 40;
+    state.night = false;
+    state.got = 4;
+    state.hearts = 3;
+    player.gravity = -1;
+    const x = 70, z = 63;
+    const ceiling = floorAt(x + 0.5, z + 0.5, -1);
+    const feet = ceiling === null ? 139 : ceiling - HEIGHT;
+    player.pos.set(x + 0.5, feet, z + 0.5);
+    player.vel.set(0, 0, 0);
+    player.yaw = -2.356;
+    player.pitch = 0.17;
+    posedGolem(81, 70, -1);
+    player.onGround = true;
+    flipMobGravity(-1);
+    renderGravity();
+    renderStats();
+    renderHearts();
+    HUD.crystals.textContent = '4';
+  } else if (name === 'boss') {
+    state.timeOfDay = 186;
+    state.night = true;
+    state.got = 5;
+    state.hearts = 2;
+    state.bossAwake = true;
+    state.pickTier = 2;
+    state.mobKills = 4;
+    player.gravity = -1;
+    const x = 76, z = 80;
+    const ceiling = floorAt(x + 0.5, z + 0.5, -1);
+    const feet = ceiling === null ? 139 : ceiling - HEIGHT;
+    player.pos.set(x + 0.5, feet, z + 0.5);
+    player.vel.set(0, 0, 0);
+    player.yaw = 0;
+    player.pitch = 0.01;
+    player.onGround = true;
+    flipMobGravity(-1);
+    poseBoss(0.48);
+    summonWispsAt(76, 139, 73, 2);
+    posedGolem(83, 69, -1);
+    renderGravity();
+    renderPick();
+    renderStats();
+    renderHearts();
+    HUD.crystals.textContent = '5';
+    HUD.bossBar.classList.add('on');
+    HUD.bossFill.style.width = '48%';
+    HUD.bossPhase.textContent = 'Phase II';
+  } else if (name === 'portal') {
+    state.timeOfDay = 62;
+    state.night = false;
+    state.got = 6;
+    state.hearts = 3;
+    state.pickTier = 2;
+    state.mobKills = 6;
+    player.gravity = -1;
+    const x = 76, z = 74;
+    const ceiling = floorAt(x + 0.5, z + 0.5, -1);
+    const feet = ceiling === null ? 139 : ceiling - HEIGHT;
+    player.pos.set(x + 0.5, feet, z + 0.5);
+    player.vel.set(0, 0, 0);
+    player.yaw = 0;
+    player.pitch = 0.04;
+    player.onGround = true;
+    for (const c of crystals) { c.taken = true; c.group.visible = false; }
+    setPortalActive(true);
+    flipMobGravity(-1);
+    renderGravity();
+    renderPick();
+    renderStats();
+    renderHearts();
+    HUD.crystals.textContent = '6';
   } else if (name === 'sky') {
     const x = 42, z = 56;
     const top = groundTop(x, z);
@@ -1172,6 +1815,8 @@ window.__upfall = {
   player, state, pose, startGame, aliveWispCount, debugState,
   craft: craftLantern, addLanternGlow, tryHitWisp, flipGravity,
   doBreak, tryPlace, toggleCraft, damagePlayer,
+  craftPick, bossHp, wakeBoss, mobCount, mobKills, questProgress,
+  villagers: allVillagers, portalReady: () => portal.active,
   crystalList: () => crystals.map((c) => ({
     x: c.group.position.x, y: c.group.position.y, z: c.group.position.z, taken: c.taken,
   })),

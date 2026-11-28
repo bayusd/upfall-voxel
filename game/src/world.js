@@ -1,8 +1,13 @@
 // UPFALL world: a hand-built floating island, mirrored into a crown-down twin above it,
 // plus chunked meshing, block lookup and a voxel raycast. No external data, no textures.
+import { buildEmberHighlands } from './biomes.js';
+
 const THREE = window.THREE;
 
-export const B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, ORE: 6, LANTERN: 7 };
+export const B = {
+  AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, ORE: 6, LANTERN: 7,
+  EMBER: 8, COAL: 9, CRYSTAL_ORE: 10, CLOUD: 11, PAD: 12,
+};
 
 export const KIND = [
   null,
@@ -13,6 +18,11 @@ export const KIND = [
   { name: 'Leaves', color: 0x2f6b4d, label: 'LEAVES' },
   { name: 'Crystal ore', color: 0x2d6079, top: 0x3d8db0, label: 'ORE' },
   { name: 'Lantern', color: 0xffb648, top: 0xffe3a4, label: 'LANTERN' },
+  { name: 'Emberstone', color: 0x8a3a22, top: 0xc25a2c, label: 'EMBER' },
+  { name: 'Coal ore', color: 0x2b2b31, top: 0x45454f, label: 'COAL' },
+  { name: 'Crystal ore', color: 0x21536b, top: 0x79e8ff, label: 'CRYSTAL' },
+  { name: 'Cloud slab', color: 0xd7e2f0, top: 0xf2f8ff, label: 'CLOUD' },
+  { name: 'Gust pad', color: 0xffb03a, top: 0xffe9a8, label: 'PAD' },
 ];
 
 const SX = 96, SY = 192, SZ = 96;
@@ -144,6 +154,9 @@ export function generate() {
           if (inBounds(x, my, z)) data[idx(x, my, z)] = b;
         }
       }
+
+  // ---- the third island, out past the sky island's rim: the Ember Highlands
+  buildEmberHighlands({ place, hash3, B });
 }
 
 // Surface heights used for spawning things: returns the first y where a block sits

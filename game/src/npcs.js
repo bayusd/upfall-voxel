@@ -1,7 +1,7 @@
 // UPFALL mobs: three villagers on the ground island, two drifting sky-sheep, the
 // void wisps that only come out at night, and the shards they leave behind.
 // Every creature is built from plain boxes and spheres in code — no models, no textures.
-import { MIRROR, SIZE, isSolid } from './world.js';
+import { B, MIRROR, SIZE, isSolid } from './world.js';
 import { sfxMobHit, sfxWispPop, sfxVillagerBlip, sfxShard } from './audio.js';
 
 const THREE = window.THREE;
@@ -93,9 +93,16 @@ const VILLAGER_DEFS = [
     home: { x: 44.6, z: 60.2 },
     lines: [
       'The rock hums when you flip it.',
-      'I dropped my lunch upwards once.',
+      'I pay in shards for coal. Bright rock, dull work.',
       'Mind the edge. It minds you back.',
     ],
+    trade: { give: { type: B.WOOD, n: 3 }, get: { type: B.COAL, n: 1 } },
+    quest: {
+      title: 'Coal for the forge',
+      text: 'Mine 3 coal ore and bring them back. The forge eats a seam a night.',
+      kind: 'mine', type: B.COAL, n: 3,
+      reward: { shards: 2 },
+    },
   },
   {
     name: 'Maro',
@@ -104,8 +111,15 @@ const VILLAGER_DEFS = [
     lines: [
       'Ten seasons and this ledge stays level.',
       'Up is just down with better manners.',
-      'Three stones, one shard. That is a lantern.',
+      'Stone for a cloud slab. Cloud holds weight, strange as it sounds.',
     ],
+    trade: { give: { type: B.STONE, n: 4 }, get: { type: B.CLOUD, n: 2 } },
+    quest: {
+      title: 'The ledge complains',
+      text: 'Bring me 6 stone and I will patch the ledge. Take two emberstones for the trouble.',
+      kind: 'mine', type: B.STONE, n: 6,
+      reward: { type: B.EMBER, n: 2 },
+    },
   },
   {
     name: 'Sella',
@@ -113,9 +127,16 @@ const VILLAGER_DEFS = [
     home: { x: 46.4, z: 56.0 },
     lines: [
       'The sheep drift when the sky feels heavy.',
-      'I trade shards for stories. Bad trade, I know.',
+      'Two shards buys a crystal shard. Do not ask how.',
       'Craft a lantern. The wisps keep their distance.',
     ],
+    trade: { give: { shards: 2 }, get: { type: B.CRYSTAL_ORE, n: 1 } },
+    quest: {
+      title: 'Clear the dark',
+      text: 'Put down 3 of the things that hunt at night, and this crystal ore is yours.',
+      kind: 'kill', n: 3,
+      reward: { type: B.CRYSTAL_ORE, n: 1 },
+    },
   },
 ];
 
@@ -161,6 +182,7 @@ function buildVillager(def) {
 
   return {
     kind: 'villager', name: def.name, lines: def.lines, group: g,
+    trade: def.trade, quest: def.quest, questState: 'idle', questShown: false,
     legL, legR, armL, armR, bubble, bubbleLine: ln, bubbleOn: false, lineIdx: 0, lineT: 0,
     x: def.home.x, z: def.home.z, y: 55, vy: 0, yaw: 0,
     home: { x: def.home.x, z: def.home.z },
@@ -577,6 +599,7 @@ export function resetNPCs() {
     v.y = floorAt(v.x, v.z, 1) ?? 55;
     v.vy = 0; v.falling = false; v.mode = 'idle'; v.modeT = 1 + Math.random() * 3;
     v.target = null; v.walking = 0; v.lineIdx = 0; v.lineT = 0;
+    v.questState = 'idle'; v.questShown = false;
     v.bubble.style.display = 'none'; v.bubbleOn = false;
     v.group.position.set(v.x, v.y, v.z);
     v.group.rotation.set(0, 0, 0);
@@ -649,6 +672,32 @@ function burnAll() {
 
 export function aliveWispCount() {
   return wisps.filter((w) => !w.dying).length;
+}
+
+// ---------------------------------------------------------------- villagers: trade / quest
+
+export function allVillagers() {
+  return villagers;
+}
+
+// The villager close enough to talk to, if any.
+export function villagerNear(x, y, z, r = 3.6) {
+  let best = null, bestD = r * r;
+  for (const v of villagers) {
+    const dx = v.x - x, dy = (v.y + 0.9) - y, dz = v.z - z;
+    const d = dx * dx + dy * dy + dz * dz;
+    if (d < bestD) { best = v; bestD = d; }
+  }
+  return best;
+}
+
+// Boss phase two calls this: the Void Lord spits wisps into its own arena.
+export function summonWispsAt(x, y, z, n = 2) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const w = spawnWisp(x + Math.cos(a) * 3.2, z + Math.sin(a) * 3.2, -1, y - 1.5);
+    if (w) w.falling = false;
+  }
 }
 
 export function updateNPCs(dt, t, ctx) {

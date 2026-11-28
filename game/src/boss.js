@@ -1,0 +1,346 @@
+// UPFALL boss: the Void Lord. It wakes on the Ember Highlands when the fifth crystal is
+// taken (or when the player walks up to the altar), and it fights in three phases:
+// aimed orb volleys, then summoned wisps, then a faster volley that flips gravity on you.
+// Every attack is telegraphed with a visible ring before it lands, so it can be dodged.
+import { MIRROR } from './world.js';
+import { sfxBossHit, sfxBossRoar, sfxBossOrb } from './audio.js';
+
+const THREE = window.THREE;
+
+let sceneRef = null;
+let playerRef = null;
+let callbacks = {};
+
+let boss = null;
+let state = null;
+
+const MAX_HP = 60;
+
+function makeArt() {
+  const g = new THREE.Group();
+
+  const body = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.5, 1),
+    new THREE.MeshBasicMaterial({ color: 0x241a3e }),
+  );
+  body.scale.set(1, 1.18, 0.95);
+
+  const cloak = new THREE.Mesh(
+    new THREE.ConeGeometry(1.85, 2.7, 9, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x1a1230, transparent: true, opacity: 0.92, side: THREE.DoubleSide }),
+  );
+  cloak.position.y = -1.55;
+  cloak.rotation.x = Math.PI;
+
+  const eyeL = new THREE.Mesh(
+    new THREE.SphereGeometry(0.19, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff5e7a }),
+  );
+  eyeL.position.set(-0.42, 0.34, -1.28);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.42;
+
+  const crown = new THREE.Group();
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const spike = new THREE.Mesh(
+      new THREE.ConeGeometry(0.17, 0.95, 5),
+      new THREE.MeshBasicMaterial({ color: 0x7c5cff }),
+    );
+    spike.position.set(Math.cos(a) * 1.15, 1.45, Math.sin(a) * 1.15);
+    spike.rotation.z = -Math.cos(a) * 0.4;
+    spike.rotation.x = Math.sin(a) * 0.4;
+    crown.add(spike);
+  }
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(2.3, 0.055, 6, 40),
+    new THREE.MeshBasicMaterial({ color: 0x9a7bff, transparent: true, opacity: 0.75 }),
+  );
+  ring.rotation.x = Math.PI / 2;
+
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(2.9, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0x6a4dff, transparent: true, opacity: 0.1,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }),
+  );
+
+  g.add(body, cloak, eyeL, eyeR, crown, ring, halo);
+  g.userData = { body, eyeL, eyeR, crown, ring, halo };
+  return g;
+}
+
+export function initBoss(opts) {
+  sceneRef = opts.scene;
+  playerRef = opts.player;
+  callbacks = opts;
+  if (!boss) {
+    boss = { group: makeArt() };
+    sceneRef.add(boss.group);
+  }
+  resetBoss();
+}
+
+export function resetBoss() {
+  for (const o of orbs) sceneRef.remove(o.mesh);
+  orbs.length = 0;
+  for (const t of telegraphs) sceneRef.remove(t.mesh);
+  telegraphs.length = 0;
+  state = {
+    alive: false, hp: MAX_HP, maxHp: MAX_HP, phase: 1,
+    x: 76, y: 136.5, z: 73, t: 0,
+    attackT: 2.2, summonT: 5, flipT: 8, touchT: 0,
+    telegraph: null, dying: 0, hurt: 0, wake: 0,
+  };
+  if (boss) boss.group.visible = false;
+}
+
+export function wakeBoss() {
+  if (!state || state.alive) return;
+  state.alive = true;
+  state.hp = MAX_HP;
+  state.phase = 1;
+  state.attackT = 2.4;
+  state.hurt = 0;
+  if (boss) {
+    boss.group.visible = true;
+    boss.group.position.set(state.x, state.y, state.z);
+  }
+  sfxBossRoar();
+  callbacks.onWake?.();
+}
+
+export function bossAlive() { return !!state && state.alive; }
+export function bossPhase() { return state ? state.phase : 0; }
+export function bossHp() { return state ? { hp: state.hp, maxHp: state.maxHp, phase: state.phase, alive: state.alive } : null; }
+
+// ---------------------------------------------------------------- orbs
+
+const orbs = [];
+const telegraphs = [];
+
+function orbTexture() {
+  if (orbTexture.tex) return orbTexture.tex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.45, 'rgba(190,120,255,0.8)');
+  grad.addColorStop(1, 'rgba(120,60,220,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  orbTexture.tex = new THREE.CanvasTexture(c);
+  return orbTexture.tex;
+}
+
+function spawnOrb(from, to, speed) {
+  const dir = new THREE.Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
+  const len = dir.length() || 1;
+  dir.multiplyScalar(1 / len);
+  const mesh = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.34, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1 }),
+  );
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: orbTexture(), color: 0xb070ff, transparent: true, opacity: 0.85,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  glow.scale.set(2.6, 2.6, 1);
+  mesh.add(glow);
+  mesh.position.set(from.x, from.y, from.z);
+  sceneRef.add(mesh);
+  orbs.push({ mesh, vel: dir.multiplyScalar(speed), life: 4.2 });
+  sfxBossOrb();
+}
+
+function addTelegraph(x, y, z, scale, color, life) {
+  const mesh = new THREE.Mesh(
+    new THREE.TorusGeometry(0.9, 0.07, 6, 28),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 }),
+  );
+  mesh.position.set(x, y, z);
+  mesh.lookAt(playerRef.pos.x, playerRef.pos.y + 1, playerRef.pos.z);
+  sceneRef.add(mesh);
+  telegraphs.push({ mesh, life, max: life, scale });
+  return telegraphs[telegraphs.length - 1];
+}
+
+// ---------------------------------------------------------------- combat
+
+export function tryHitBoss(origin, dir, maxDist = 22, damage = 1) {
+  if (!state || !state.alive) return false;
+  const oy = state.y;
+  const ox = state.x - origin.x, oy2 = oy - origin.y, oz = state.z - origin.z;
+  const tca = ox * dir.x + oy2 * dir.y + oz * dir.z;
+  if (tca < 0) return false;
+  const d2 = ox * ox + oy2 * oy2 + oz * oz - tca * tca;
+  const r = 1.9;
+  if (d2 > r * r) return false;
+  const t = tca - Math.sqrt(r * r - d2);
+  if (t <= 0 || t > maxDist) return false;
+
+  state.hp = Math.max(0, state.hp - damage);
+  state.hurt = 0.18;
+  sfxBossHit();
+  callbacks.onHit?.(state.x, state.y, state.z);
+  if (state.hp === 0) kill();
+  return true;
+}
+
+function kill() {
+  state.dying = 1.6;
+  state.alive = false;
+  callbacks.onBossDead?.(state.x, state.y, state.z);
+}
+
+// ---------------------------------------------------------------- per-frame
+
+export function updateBoss(dt, t, ctx) {
+  if (!state || !boss) return;
+
+  // orbs: travel, time out, hit the player
+  for (let i = orbs.length - 1; i >= 0; i--) {
+    const o = orbs[i];
+    o.life -= dt;
+    o.mesh.position.addScaledVector(o.vel, dt);
+    o.mesh.rotation.x += dt * 4;
+    o.mesh.rotation.y += dt * 3;
+    const p = ctx.player.pos;
+    const d = o.mesh.position.distanceTo(new THREE.Vector3(p.x, p.y + 0.9, p.z));
+    if (d < 0.95) {
+      callbacks.onOrbHit?.();
+      sceneRef.remove(o.mesh);
+      orbs.splice(i, 1);
+      continue;
+    }
+    if (o.life <= 0) {
+      sceneRef.remove(o.mesh);
+      orbs.splice(i, 1);
+    }
+  }
+
+  for (let i = telegraphs.length - 1; i >= 0; i--) {
+    const g = telegraphs[i];
+    g.life -= dt;
+    const k = 1 - g.life / g.max;
+    g.mesh.scale.setScalar(0.4 + k * g.scale);
+    g.mesh.material.opacity = 0.25 + k * 0.7;
+    g.mesh.rotation.z += dt * 2;
+    if (g.life <= 0) {
+      sceneRef.remove(g.mesh);
+      telegraphs.splice(i, 1);
+    }
+  }
+
+  if (!boss.group.visible) return;
+
+  if (state.dying > 0) {
+    state.dying -= dt;
+    boss.group.scale.setScalar(Math.max(0.001, state.dying / 1.6));
+    boss.group.rotation.y += dt * 4;
+    boss.group.position.y += dt * 1.4;
+    if (state.dying <= 0) boss.group.visible = false;
+    return;
+  }
+
+  if (!state.alive) return;
+
+  state.t += dt;
+  if (state.hurt > 0) state.hurt -= dt;
+
+  const p = ctx.player.pos;
+  const phase = state.hp > MAX_HP * 0.66 ? 1 : state.hp > MAX_HP * 0.33 ? 2 : 3;
+  if (phase !== state.phase) {
+    state.phase = phase;
+    sfxBossRoar();
+    callbacks.onPhase?.(phase);
+  }
+
+  // hover: circle the arena and bob
+  const a = state.t * 0.5;
+  const tx = 76 + Math.cos(a) * 3.4;
+  const tz = 73 + Math.sin(a) * 3.4;
+  state.x += (tx - state.x) * Math.min(1, dt * 1.4);
+  state.z += (tz - state.z) * Math.min(1, dt * 1.4);
+  const ty = 136.2 + Math.sin(state.t * 1.6) * 0.5;
+  state.y += (ty - state.y) * Math.min(1, dt * 2);
+
+  boss.group.position.set(state.x, state.y, state.z);
+  boss.group.rotation.y += dt * 0.5;
+  boss.group.userData.ring.rotation.z += dt * 1.1;
+  boss.group.userData.crown.rotation.y += dt * 0.45;
+  const charge = state.telegraph ? 1.25 + Math.sin(state.t * 18) * 0.09 : 1;
+  boss.group.userData.body.scale.set(charge, 1.18 * charge, 0.95 * charge);
+  const hurt = state.hurt > 0;
+  boss.group.userData.eyeL.material.color.setHex(hurt ? 0xffffff : 0xff5e7a);
+  boss.group.userData.eyeR.material.color.setHex(hurt ? 0xffffff : 0xff5e7a);
+
+  // ---- attacks
+  const cadence = state.phase === 1 ? 2.7 : state.phase === 2 ? 2.2 : 1.55;
+
+  state.attackT -= dt;
+  if (state.attackT <= 0 && !state.telegraph) {
+    state.attackT = cadence + 0.9;
+    state.telegraph = addTelegraph(state.x, state.y, state.z, state.phase === 3 ? 4.2 : 3.2, 0xff6a8a, 0.9);
+    const shots = state.phase === 1 ? 1 : state.phase === 2 ? 2 : 3;
+    const aim = { x: p.x, y: p.y + 0.9, z: p.z };
+    const from = { x: state.x, y: state.y, z: state.z };
+    state.pending = { shots, aim, from, delay: 0.9 };
+  }
+
+  if (state.pending) {
+    state.pending.delay -= dt;
+    if (state.pending.delay <= 0) {
+      const { shots, from } = state.pending;
+      const aim = { x: p.x, y: p.y + 0.9, z: p.z };
+      for (let i = 0; i < shots; i++) {
+        const spread = (i - (shots - 1) / 2) * 2.4;
+        spawnOrb(from, { x: aim.x + spread, y: aim.y, z: aim.z }, state.phase === 3 ? 11 : 8.5);
+      }
+      state.pending = null;
+      state.telegraph = null;
+    }
+  }
+
+  if (state.phase >= 2) {
+    state.summonT -= dt;
+    if (state.summonT <= 0) {
+      state.summonT = 7;
+      callbacks.summonWisps?.(2, state.x, state.y, state.z);
+    }
+  }
+
+  if (state.phase >= 3) {
+    state.flipT -= dt;
+    if (state.flipT <= 0) {
+      state.flipT = 9;
+      callbacks.gravityTrap?.(state.x, state.y, state.z);
+    }
+  }
+
+  // a soft aura keeps the player moving instead of standing in the boss
+  const dx = p.x - state.x, dy = (p.y + 0.9) - state.y, dz = p.z - state.z;
+  if (dx * dx + dy * dy + dz * dz < 9 && ctx.playing) {
+    state.touchT -= dt;
+    if (state.touchT <= 0) {
+      state.touchT = 1.3;
+      callbacks.onAura?.();
+    }
+  }
+}
+
+export function bossPos() {
+  return state ? { x: state.x, y: state.y, z: state.z } : null;
+}
+
+export function poseBoss(hpFrac = 1) {
+  state.alive = true;
+  state.hp = Math.round(MAX_HP * hpFrac);
+  state.phase = hpFrac > 0.66 ? 1 : hpFrac > 0.33 ? 2 : 3;
+  state.attackT = 99;
+  state.telegraph = null;
+  state.pending = null;
+  boss.group.visible = true;
+  boss.group.position.set(state.x, state.y, state.z);
+}
