@@ -1,12 +1,23 @@
-// UPFALL world: a hand-built floating island, mirrored into a crown-down twin above it,
-// plus chunked meshing, block lookup and a voxel raycast. No external data, no textures.
-import { buildEmberHighlands } from './biomes.js';
+// UPFALL r4 world: one large floating landmass split into cosmic biome zones, mirrored
+// into a crown-down sky island above it, with a stepped mine cutaway on the south rim and
+// small floating isles in between. Chunked meshing (only dirty chunks rebuild), a voxel
+// raycast and a block lookup sit underneath every system the earlier rounds built.
+import {
+  biomeAt, heightFor, surfaceBlock, subBlock,
+  buildVolcanic, buildIce, buildMesa, buildVillage,
+  buildCaveCutaway, buildFloatingIsles, buildDomes, buildEmberHighlands,
+} from './biomes.js';
 
 const THREE = window.THREE;
 
 export const B = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, ORE: 6, LANTERN: 7,
   EMBER: 8, COAL: 9, CRYSTAL_ORE: 10, CLOUD: 11, PAD: 12,
+  // r4 cosmic palette
+  SNOW: 13, ICE: 14, SAND: 15, RED_SAND: 16, MESA: 17, LAVA: 18, OBSIDIAN: 19,
+  GLASS: 20, PINE: 21, CYAN_LEAVES: 22, MAGENTA_LEAVES: 23, MUSHROOM_STEM: 24,
+  MUSHROOM_CAP: 25, CACTUS: 26, NEON_PINK: 27, NEON_CYAN: 28, RAIL: 29,
+  SUPPORT: 30, TREASURE: 31, WATER: 32,
 };
 
 export const KIND = [
@@ -23,14 +34,37 @@ export const KIND = [
   { name: 'Crystal ore', color: 0x21536b, top: 0x79e8ff, label: 'CRYSTAL' },
   { name: 'Cloud slab', color: 0xd7e2f0, top: 0xf2f8ff, label: 'CLOUD' },
   { name: 'Gust pad', color: 0xffb03a, top: 0xffe9a8, label: 'PAD' },
+  { name: 'Snow', color: 0xdceaf8, top: 0xffffff, label: 'SNOW' },
+  { name: 'Ice', color: 0x9fd8f0, top: 0xd4f2ff, label: 'ICE' },
+  { name: 'Sand', color: 0xd8b873, top: 0xf0d493, label: 'SAND' },
+  { name: 'Red sand', color: 0xc2683f, top: 0xd97b4a, label: 'RED SAND' },
+  { name: 'Mesa rock', color: 0xa3422f, top: 0xcf6a43, label: 'MESA' },
+  { name: 'Lava', color: 0xff5a10, top: 0xffc24a, label: 'LAVA' },
+  { name: 'Obsidian', color: 0x241b30, top: 0x463356, label: 'OBSIDIAN' },
+  { name: 'Glass', color: 0x9fe8ff, top: 0xd8f8ff, label: 'GLASS' },
+  { name: 'Pine needles', color: 0x2f6b52, top: 0x3f8f68, label: 'PINE' },
+  { name: 'Cyan leaves', color: 0x1fa9a4, top: 0x35d8cb, label: 'CYAN' },
+  { name: 'Magenta leaves', color: 0xb23a94, top: 0xe058bd, label: 'MAGENTA' },
+  { name: 'Mushroom stem', color: 0xd8c8b2, label: 'STEM' },
+  { name: 'Mushroom cap', color: 0xd93f8f, top: 0xff70b8, label: 'CAP' },
+  { name: 'Cactus', color: 0x3f8a51, top: 0x58ae68, label: 'CACTUS' },
+  { name: 'Neon pink', color: 0xff3db8, top: 0xff9ce4, label: 'NEON PINK' },
+  { name: 'Neon cyan', color: 0x2fd9f2, top: 0xa8f8ff, label: 'NEON CYAN' },
+  { name: 'Mine rail', color: 0x7d8494, top: 0xb9c1cf, label: 'RAIL' },
+  { name: 'Wood support', color: 0x6a4a2e, top: 0x8a643c, label: 'SUPPORT' },
+  { name: 'Treasure', color: 0xe0a92e, top: 0xffe07a, label: 'TREASURE' },
+  { name: 'Oasis water', color: 0x2f7fd0, top: 0x5fc0e8, label: 'WATER' },
 ];
 
-const SX = 96, SY = 192, SZ = 96;
+export const SIZE = { SX: 96, SY: 192, SZ: 96 };
 export const MIRROR = 96;        // y -> 2*MIRROR - y
+const SX = 96, SY = 192, SZ = 96;
 const CH = 16;
 const CX = SX / CH, CY = SY / CH, CZ = SZ / CH;
 
 const data = new Uint8Array(SX * SY * SZ);
+const topMap = new Uint8Array(SX * SZ);
+const glowSpots = [];
 
 function idx(x, y, z) { return (y * SZ + z) * SX + x; }
 
@@ -48,11 +82,118 @@ export function isSolid(x, y, z) {
   return data[idx(x, y, z)] !== B.AIR;
 }
 
-// The gust pad is a solid block like any other; naming the test keeps the launch trigger
-// and the world in one place if the pad is ever made of more than one block.
+function isOpaque(x, y, z) {
+  const t = getBlock(x, y, z);
+  return t !== B.AIR && t !== B.GLASS;
+}
+
 export function isPadBlock(x, y, z) {
   return getBlock(x, y, z) === B.PAD;
 }
+
+// The gust pad and the altar live beyond this module; naming the test keeps the launch
+// trigger and the world in one place if the pad is ever made of more than one block.
+export function groundTop(x, z) {
+  if (x < 0 || x >= SX || z < 0 || z >= SZ) return -1;
+  const v = topMap[(z * SX) + x];
+  return v === 0 ? -1 : v;
+}
+
+// ---------------------------------------------------------------- generation
+
+function hash3(x, y, z) {
+  let h = x * 374761393 + y * 668265263 + z * 1442695041;
+  h = (h ^ (h >> 13)) * 1274126177;
+  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
+}
+
+function ridge(x, z) {
+  return Math.sin(x * 0.29 + 1.7) * 0.9
+       + Math.cos(z * 0.24 - 0.6) * 0.9
+       + Math.sin((x + z) * 0.11) * 1.4;
+}
+
+const ISLAND_R = 32;
+
+function place(x, y, z, type) {
+  if (!inBounds(x, y, z)) return;
+  data[idx(x, y, z)] = type;
+}
+
+function glow(x, y, z, color, scale) {
+  if (glowSpots.length < 260) glowSpots.push({ x, y, z, color, scale });
+}
+
+function topAtLocal(x, z) {
+  if (x < 0 || x >= SX || z < 0 || z >= SZ) return -1;
+  const v = topMap[z * SX + x];
+  return v === 0 ? -1 : v;
+}
+
+function fillColumn(x, z) {
+  const dx = x - 47.5, dz = z - 47.5;
+  const d = Math.hypot(dx, dz);
+  if (d > ISLAND_R) return;
+  const biome = biomeAt(x, z);
+  const base = 50 + ridge(x, z) * 0.8;
+  const top = heightFor(biome, x, z, base);
+  const t = d / ISLAND_R;
+  const dome = Math.sqrt(Math.max(0, 1 - t * t));
+  const bottom = top - 3 - Math.round(dome * 9);
+  topMap[z * SX + x] = top;
+
+  const surface = surfaceBlock(biome, x, z, top);
+  for (let y = top; y >= bottom; y--) {
+    const k = top - y;
+    let ty = B[subBlock(biome, k)];
+    if (k === 0) ty = B[surface];
+    const rnd = hash3(x, y, z);
+    if (k > 3) {
+      if (rnd > 0.945) ty = B.CRYSTAL_ORE;
+      else if (rnd > 0.875) ty = B.COAL;
+      else if (biome === 'volcanic' && rnd > 0.80) ty = B.EMBER;
+      else if (biome === 'volcanic' && k > 6 && rnd > 0.975) ty = B.LAVA;
+      else if (biome === 'ice' && rnd > 0.90) ty = B.ICE;
+    }
+    place(x, y, z, ty);
+  }
+}
+
+export function generate() {
+  data.fill(0);
+  topMap.fill(0);
+  glowSpots.length = 0;
+
+  // ---- the one big island: biome zones shape the surface, strata follow underneath
+  for (let x = 0; x < SX; x++)
+    for (let z = 0; z < SZ; z++) fillColumn(x, z);
+
+  // ---- zone props (placed before the mirror, so the sky side gets crowns too)
+  const api = { place, hash3, B, topAt: topAtLocal, glow };
+  buildVillage(api);
+  buildVolcanic(api);
+  buildIce(api);
+  buildMesa(api);
+
+  // ---- mirror into the crown-down island above
+  for (let y = 0; y <= MIRROR; y++)
+    for (let x = 0; x < SX; x++)
+      for (let z = 0; z < SZ; z++) {
+        const b = data[idx(x, y, z)];
+        if (b !== B.AIR) {
+          const my = MIRROR * 2 - y;
+          if (inBounds(x, my, z)) data[idx(x, my, z)] = b;
+        }
+      }
+
+  // ---- the Ember Highlands, the stepped mine, the floating isles and the glass domes
+  buildEmberHighlands(api);
+  buildCaveCutaway(api);
+  buildFloatingIsles(api);
+  buildDomes(api);
+}
+
+// ---------------------------------------------------------------- dirty chunks
 
 const chunkMeshes = new Map();
 const dirty = new Set();
@@ -75,114 +216,6 @@ export function setBlock(x, y, z, type) {
   return true;
 }
 
-// ---------------------------------------------------------------- generation
-
-function hash3(x, y, z) {
-  let h = x * 374761393 + y * 668265263 + z * 1442695041;
-  h = (h ^ (h >> 13)) * 1274126177;
-  return ((h ^ (h >> 16)) >>> 0) / 4294967295;
-}
-
-function ridge(x, z) {
-  return Math.sin(x * 0.29 + 1.7) * 0.9
-       + Math.cos(z * 0.24 - 0.6) * 0.9
-       + Math.sin((x + z) * 0.11) * 1.4;
-}
-
-function groundSurface(x, z) {
-  const dx = x - 47.5, dz = z - 47.5;
-  const d = Math.hypot(dx, dz);
-  // one block wider: the rim crowd is less cramped and the gap to the gust pad reads
-  // slightly tighter from the ground island, without moving the Highlands themselves.
-  const R = 29;
-  if (d > R) return null;
-  const t = d / R;
-  const dome = Math.sqrt(Math.max(0, 1 - t * t));
-  const top = Math.round(50 + dome * 6.2 + ridge(x, z) * (0.55 + 0.45 * dome));
-  const bottom = Math.round(top - 3 - dome * 9 - Math.abs(ridge(x, z)) * 0.7);
-  return { top, bottom };
-}
-
-function column(x, z, y0, dir) {
-  // dir +1: solid sits below the surface; -1: solid sits above a downward face
-  const s = groundSurface(x, z);
-  if (!s) return;
-  const top = s.top, bottom = s.bottom;
-  const depth = top - bottom;
-  for (let k = 0; k <= depth; k++) {
-    const y = dir > 0 ? top - k : top + k;
-    let type = B.STONE;
-    if (k === 0) type = B.GRASS;
-    else if (k <= 3) type = B.DIRT;
-    if (hash3(x >> 1, y >> 1, z >> 1) > 0.925 && k > 3) type = B.ORE;
-    place(x, y, z, type);
-  }
-}
-
-function place(x, y, z, type) {
-  if (!inBounds(x, y, z)) return;
-  data[idx(x, y, z)] = type;
-}
-
-function tree(x, z, dir, trunk) {
-  const s = groundSurface(x, z);
-  if (!s) return;
-  const base = s.top;
-  for (let i = 1; i <= trunk; i++) place(x, base + dir * i, z, B.WOOD);
-  for (let i = 2; i <= trunk + 2; i++) {
-    const r = i >= trunk ? 1 : 2;
-    for (let dx = -r; dx <= r; dx++)
-      for (let dz = -r; dz <= r; dz++) {
-        if (Math.abs(dx) === r && Math.abs(dz) === r) continue;
-        if (dx === 0 && dz === 0 && i <= trunk) continue;
-        place(x + dx, base + dir * i, z + dz, B.LEAVES);
-      }
-  }
-  place(x, base + dir * (trunk + 3), z, B.LEAVES);
-}
-
-let recalced = [];
-
-export function generate() {
-  data.fill(0);
-  // ---- lower island: solid hangs beneath the grass plane
-  for (let x = 0; x < SX; x++)
-    for (let z = 0; z < SZ; z++) column(x, z, 0, 1);
-
-  const treesGround = [[36, 40], [58, 39], [44, 58], [60, 58], [31, 51]];
-  for (const [x, z] of treesGround) tree(x, z, 1, 4);
-
-  // ---- mirror everything into the crown-down island above
-  for (let y = 0; y <= MIRROR; y++)
-    for (let x = 0; x < SX; x++)
-      for (let z = 0; z < SZ; z++) {
-        const b = data[idx(x, y, z)];
-        if (b !== B.AIR) {
-          const my = MIRROR * 2 - y;
-          if (inBounds(x, my, z)) data[idx(x, my, z)] = b;
-        }
-      }
-
-  // ---- the third island, out past the sky island's rim: the Ember Highlands
-  buildEmberHighlands({ place, hash3, B });
-}
-
-// Surface heights used for spawning things: returns the first y where a block sits
-// under an empty cell, searching the given direction. The bounds are inclusive: a
-// surface that lands exactly on lo or hi is a real surface, not a miss.
-export function surfaceY(x, z, dir, lo = 1, hi = SY - 1) {
-  if (dir > 0) {
-    for (let y = hi; y >= lo; y--) {
-      if (isSolid(x, y, z) && !isSolid(x, y + 1, z)) return y + 1;
-    }
-  } else {
-    for (let y = lo; y <= hi; y++) {
-      if (isSolid(x, y, z) && !isSolid(x, y - 1, z)) return y - 1;
-    }
-  }
-  return -1;
-}
-
 // ---------------------------------------------------------------- meshing
 
 const FACES = [
@@ -194,8 +227,6 @@ const FACES = [
   { d: [0, 0, -1], v: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]], shade: 0.58 },
 ];
 
-// Vertex colours are linear-space values in three r150+, so authored sRGB hexes are
-// converted once here instead of being written straight into the buffer.
 const TMP = new THREE.Color();
 function lin(hex) {
   TMP.setHex(hex, THREE.SRGBColorSpace);
@@ -210,10 +241,22 @@ function blockColor(type, face, x, y, z, out) {
   out[0] = rgb[0] * v; out[1] = rgb[1] * v; out[2] = rgb[2] * v;
 }
 
-const geoCache = new Map();
+function newBucket() { return { pos: [], col: [], nor: [] }; }
+
+function pushFace(bucket, x, y, z, face, color) {
+  const v = face.v;
+  const tri = [0, 1, 2, 0, 2, 3];
+  for (const i of tri) {
+    const p = v[i];
+    bucket.pos.push(x + p[0], y + p[1], z + p[2]);
+    bucket.nor.push(face.d[0], face.d[1], face.d[2]);
+    bucket.col.push(color[0], color[1], color[2]);
+  }
+}
 
 function buildChunkGeometry(cx, cy, cz) {
-  const pos = [], col = [], nor = [];
+  const solid = newBucket();
+  const glass = newBucket();
   const c = [0, 0, 0];
   const x0 = cx * CH, y0 = cy * CH, z0 = cz * CH;
   for (let y = y0; y < y0 + CH; y++)
@@ -221,43 +264,102 @@ function buildChunkGeometry(cx, cy, cz) {
       for (let x = x0; x < x0 + CH; x++) {
         const t = data[idx(x, y, z)];
         if (t === B.AIR) continue;
+        const isGlass = t === B.GLASS;
         for (const face of FACES) {
           const [dx, dy, dz] = face.d;
-          if (isSolid(x + dx, y + dy, z + dz)) continue;
-          blockColor(t, face, x, y, z, c);
-          const v = face.v;
-          const tri = [0, 1, 2, 0, 2, 3];
-          for (const i of tri) {
-            const p = v[i];
-            pos.push(x + p[0], y + p[1], z + p[2]);
-            nor.push(dx, dy, dz);
-            col.push(c[0], c[1], c[2]);
+          const nb = getBlock(x + dx, y + dy, z + dz);
+          if (isGlass) {
+            if (nb !== B.AIR) continue;   // no faces between glass or against rock
+          } else if (nb !== B.AIR && nb !== B.GLASS) {
+            continue;                     // only open air and glass let a face show
           }
+          blockColor(t, face, x, y, z, c);
+          pushFace(isGlass ? glass : solid, x, y, z, face, c);
         }
       }
-  if (!pos.length) return null;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.computeBoundingSphere();
-  return g;
+  const out = {};
+  for (const [name, b] of [['solid', solid], ['glass', glass]]) {
+    if (!b.pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+    g.computeBoundingSphere();
+    out[name] = g;
+  }
+  return (out.solid || out.glass) ? out : null;
 }
 
 let worldGroup = null;
+let glowGroup = null;
 const voxelMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+const glassMat = new THREE.MeshBasicMaterial({
+  vertexColors: true, transparent: true, opacity: 0.2, depthWrite: false,
+  side: THREE.FrontSide,
+});
+
+function glowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.4, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+let glowTex = null;
+
+function addChunk(cx, cy, cz) {
+  const key = chunkKey(cx, cy, cz);
+  const parts = buildChunkGeometry(cx, cy, cz);
+  if (!parts) return null;
+  const group = new THREE.Group();
+  if (parts.solid) {
+    const m = new THREE.Mesh(parts.solid, voxelMat);
+    m.frustumCulled = true;
+    group.add(m);
+  }
+  if (parts.glass) {
+    const m = new THREE.Mesh(parts.glass, glassMat);
+    m.frustumCulled = true;
+    group.add(m);
+  }
+  worldGroup.add(group);
+  chunkMeshes.set(key, group);
+  return group;
+}
+
+function removeChunk(key) {
+  const g = chunkMeshes.get(key);
+  if (!g) return;
+  worldGroup.remove(g);
+  for (const child of g.children) child.geometry.dispose();
+  chunkMeshes.delete(key);
+}
 
 export function buildAll(scene) {
   if (!worldGroup) {
     worldGroup = new THREE.Group();
     worldGroup.name = 'voxels';
-    scene.add(worldGroup);
+    if (scene) scene.add(worldGroup);
   }
-  const mat = voxelMat;
+  if (!glowTex) glowTex = glowTexture();
+  if (!glowGroup) {
+    glowGroup = new THREE.Group();
+    glowGroup.name = 'block-glows';
+    worldGroup.add(glowGroup);
+  }
+  for (const key of [...chunkMeshes.keys()]) removeChunk(key);
+  while (glowGroup.children.length) glowGroup.remove(glowGroup.children[0]);
+
   for (let cx = 0; cx < CX; cx++)
     for (let cy = 0; cy < CY; cy++)
       for (let cz = 0; cz < CZ; cz++) {
-        // skip chunks that are entirely empty, cheaply
         let any = false;
         const x0 = cx * CH, y0 = cy * CH, z0 = cz * CH;
         for (let y = y0; y < y0 + CH && !any; y++)
@@ -265,22 +367,23 @@ export function buildAll(scene) {
             for (let x = x0; x < x0 + CH; x++)
               if (data[idx(x, y, z)] !== B.AIR) { any = true; break; }
         if (!any) continue;
-        const g = buildChunkGeometry(cx, cy, cz);
-        if (!g) continue;
-        const mesh = new THREE.Mesh(g, mat);
-        mesh.frustumCulled = true;
-        worldGroup.add(mesh);
-        chunkMeshes.set(chunkKey(cx, cy, cz), mesh);
+        addChunk(cx, cy, cz);
       }
+
+  for (const s of glowSpots) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: s.color, transparent: true, opacity: 0.6,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    sp.position.set(s.x + 0.5, s.y, s.z + 0.5);
+    sp.scale.set(s.scale, s.scale, 1);
+    glowGroup.add(sp);
+  }
   return worldGroup;
 }
 
 export function regenerate() {
-  for (const mesh of chunkMeshes.values()) {
-    worldGroup.remove(mesh);
-    mesh.geometry.dispose();
-  }
-  chunkMeshes.clear();
+  for (const key of [...chunkMeshes.keys()]) removeChunk(key);
   dirty.clear();
   data.fill(0);
   generate();
@@ -289,21 +392,10 @@ export function regenerate() {
 
 export function flushDirty() {
   if (!dirty.size) return;
-  const mat = voxelMat;
   for (const key of dirty) {
     const [cx, cy, cz] = key.split(',').map(Number);
-    const old = chunkMeshes.get(key);
-    if (old) {
-      worldGroup.remove(old);
-      old.geometry.dispose();
-      chunkMeshes.delete(key);
-    }
-    const g = buildChunkGeometry(cx, cy, cz);
-    if (g) {
-      const m = new THREE.Mesh(g, mat);
-      worldGroup.add(m);
-      chunkMeshes.set(key, m);
-    }
+    removeChunk(key);
+    addChunk(cx, cy, cz);
   }
   dirty.clear();
 }
@@ -335,8 +427,17 @@ export function raycast(origin, dir, maxDist = 7) {
   return null;
 }
 
-export const SIZE = { SX, SY, SZ };
-export function groundTop(x, z) {
-  const s = groundSurface(x, z);
-  return s ? s.top : -1;
+// Surface heights used for spawning things: first y where a block sits under an empty
+// cell, searching the given direction.
+export function surfaceY(x, z, dir, lo = 1, hi = SY - 1) {
+  if (dir > 0) {
+    for (let y = hi; y >= lo; y--) {
+      if (isSolid(x, y, z) && !isSolid(x, y + 1, z)) return y + 1;
+    }
+  } else {
+    for (let y = lo; y <= hi; y++) {
+      if (isSolid(x, y, z) && !isSolid(x, y - 1, z)) return y - 1;
+    }
+  }
+  return -1;
 }

@@ -367,10 +367,11 @@ export function resetMobs() {
   for (const d of drops) sceneRef.remove(d.mesh);
   drops.length = 0;
   kills = 0;
-  // a resident golem and a couple of slimes, so the islands are not empty at once
+  // a resident golem, a village slime and an ice-field slime: r4 places the day mobs
+  // where their biome is, while ambient spawns still follow the player around
   spawn('golem', 81, 70, -1);
   spawn('slime', 41, 62, 1);
-  spawn('slime', 55, 58, 1);
+  spawn('slime', 61, 41, 1);
 }
 
 export function flipMobGravity() {

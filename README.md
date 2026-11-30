@@ -4,7 +4,17 @@
 [![rank](https://make.fun/badge/make-minecraft-01/bayusd/upfall-voxel/rank.svg)](https://make.fun/bounty/make-minecraft-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=make-minecraft-01)
 [![reward](https://make.fun/badge/make-minecraft-01/bayusd/upfall-voxel/reward.svg)](https://make.fun/bounty/make-minecraft-01?utm_source=github&utm_medium=readme&utm_campaign=make-minecraft-01)
 
-UPFALL is a two-sided voxel sandbox built on Three.js: a procedurally generated ground island mirrored by an upside-down sky island, with a gravity flip (G or a flip gate) that trades one floor for the other. Mine and place blocks across six block types, collect six sky crystals, three hearts, void deaths, fully synthesized WebAudio effects.
+UPFALL is a cosmic two-sided voxel sandbox built on Three.js: a large multi-biome ground island mirrored by an upside-down sky island, with a gravity flip (G or a flip gate) that trades one floor for the other. Mine and place blocks across many block types, collect six sky crystals, three hearts, void deaths, fully synthesized WebAudio effects.
+
+## Round four — the cosmic diorama
+
+Round four keeps every system above and re-lays the world underneath it as one big cosmic diorama:
+
+- **One landmass, four zones** — a volcanic cone with glowing lava rivers, obsidian pillars and smoke under a big lattice glass dome; an ice zone with snow peaks, a frozen walkable lake, snowy pines and glowing ice crystals; a red mesa with stepped cliffs, cacti, alien plants, an oasis and a glass biodome; and the living village at the centre, now full of cyan / magenta / violet trees, giant mushrooms, farm beds, lantern lanes, a windmill and four unique houses.
+- **Stepped mine cutaway** — carved into the island's south rim: three neon-lit terraces with wooden supports, rails and a moving minecart, pink and cyan crystal seams, a treasure room and a lava pocket behind glass.
+- **Floating isles overhead** — five small islands with cloud bridges, glass domes, trees, crystals, a satellite dish and glowing edges, hanging between the main island and the mirrored sky island.
+- **Cosmic sky** — a ringed planet, moon, aurora curtains, drifting asteroids, shooting stars, constellations, a 2,400-star field, a galaxy nebula and a glowing star sea with little boats below the island. New glass-block chunk pass keeps domes transparent without hurting the chunked world.
+- **New shot presets** — `?shot=volcanic|ice|mesa|cave|floating` join the existing `start|village|boss|ember|play|night|craft|flip|sky` poses.
 
 ## Round three
 

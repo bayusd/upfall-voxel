@@ -1,15 +1,20 @@
-// UPFALL: a two-sided voxel sandbox in Three.js, our make-minecraft-01 entry. The game is this
-// directory's game/ folder of plain static files, handed in as below and summarised in dossier.json.
+// UPFALL: a cosmic two-sided voxel sandbox in Three.js, our make-minecraft-01 entry. The game is
+// this directory's game/ folder of plain static files, handed in as below and summarised in dossier.json.
 //
 // Round one built the rock: a procedurally generated ground island mirrored by an upside-down sky
 // island, mining and placing across seven block types, six sky crystals, a gravity flip that trades
 // one floor for the other, hearts, void deaths and synthesized WebAudio effects.
 //
-// Round two populates it: three villagers (Pip, Maro, Sella) wander the ground island and chat in
-// speech bubbles, two sky-sheep drift overhead, and a 150-second day / 90-second night cycle repaints
-// the sky. Night releases void wisps that hunt the player and drop crystal shards; three stone plus a
-// shard craft a glowing lantern. Gravity is shared: flipping it moves the player, the villagers and
-// the sheep upward together, so the world stays consistent whichever floor you stand on.
+// Round two populated it: villagers who wander and chat, sky-sheep overhead, a day / night cycle and
+// night wisps; round three added the Ember Highlands, slimes, bats, a stone golem, the three-phase
+// Void Lord, trading and quests, the altar portal, the minimap and the ending score.
+//
+// Round four rewrites the world underneath every one of those systems: one large landmass split into
+// a glass-domed volcanic zone, an ice zone with a frozen lake and pines, a red mesa with an oasis and
+// biodome, a living cyan-and-magenta village, a stepped neon mine cutaway on the south rim and small
+// floating isles overhead, all hanging in a cosmic sky with a ringed planet, aurora, asteroids,
+// constellations, a star sea and little boats. Chunked meshing (only dirty chunks rebuild), gravity,
+// mining, crafting, villagers, mobs, the boss and the portal all keep working in the new layout.
 //
 // The program (Node 22, standard library only) copies game/ and screenshots/ from beside this file to
 // /output and writes /output/dossier.json, the summary the judge reads, with the vendored make.fun

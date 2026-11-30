@@ -22,7 +22,11 @@ import {
   initBoss, updateBoss, resetBoss, wakeBoss, tryHitBoss, bossAlive, bossHp, bossPhase,
   poseBoss, bossPos, spawnOrbAt, bossDebug, telegraphActive, orbCount, forceBossAttack,
 } from './boss.js';
-import { EMBER, EMBER_CRYSTAL, PAD, PAD_TARGET, ALTAR, ARENA } from './biomes.js';
+import {
+  EMBER, EMBER_CRYSTAL, PAD, PAD_TARGET, ALTAR, ARENA,
+  BIOME_SPOTS, buildProps,
+} from './biomes.js';
+import { initSky } from './sky.js';
 
 const THREE = window.THREE;
 
@@ -66,6 +70,8 @@ const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.Back
 
 generate();
 buildAll(scene);
+const cosmicSky = initSky(scene);
+const props = buildProps(scene, groundTop);
 
 // ---------------------------------------------------------------- crystals
 const crystalGroup = new THREE.Group();
@@ -1001,9 +1007,13 @@ function resetWorld() {
 }
 
 function spawn(dir) {
-  const x = 48, z = 64;
+  const x = 47, z = 54;
+  // stand on the first free cell: the village square now carries farm beds and props
+  const surf = surfaceY(x, z, dir);
   const top = groundTop(x, z);
-  const y = dir > 0 ? top + 1.02 : 2 * MIRROR - top - HEIGHT - 0.02;
+  const y = surf > 0
+    ? (dir > 0 ? surf + 0.02 : surf - HEIGHT - 0.02)
+    : (dir > 0 ? top + 1.02 : 2 * MIRROR - top - HEIGHT - 0.02);
   player.pos.set(x + 0.5, y, z + 0.5);
   player.vel.set(0, 0, 0);
   player.gravity = dir;
@@ -1570,6 +1580,8 @@ function loop() {
   updateMinimap();
 
   updatePuffs(dt);
+  cosmicSky.update(dt, t);
+  props.update(dt, t);
   for (const d of debris) {
     d.rotation.y += d.userData.spin * dt;
     d.rotation.x += d.userData.spin * dt * 0.6;
@@ -1673,9 +1685,11 @@ function pose(name) {
     HUD.root.classList.remove('on');
     HUD.over.classList.remove('on');
     HUD.win.classList.remove('on');
-    player.pos.set(48.5, 95, 141);
-    player.yaw = 0;
-    player.pitch = 0.02;
+    // a wide read of the whole diorama from above its south-east rim
+    player.pos.set(82.5, 66, 84);
+    player.yaw = 0.5;
+    player.pitch = -0.32;
+    state.timeOfDay = 44;
     return;
   }
   startGame();
@@ -1713,13 +1727,12 @@ function pose(name) {
   } else if (name === 'village') {
     state.timeOfDay = 34;
     state.night = false;
-    const x = 48, z = 63;
-    const top = groundTop(x, z);
+    // an elevated look over the square, above the farm beds and mushroom caps
     player.gravity = 1;
-    player.pos.set(x + 0.5, top + 1.02, z + 0.5);
+    player.pos.set(48.5, 68, 76);
     player.vel.set(0, 0, 0);
     player.yaw = 0;
-    player.pitch = 0.05;
+    player.pitch = -0.42;
     player.onGround = true;
     poseVillage();
     state.got = 1;
@@ -1878,6 +1891,54 @@ function pose(name) {
     HUD.crystals.textContent = '5';
     state.hearts = 1;
     renderHearts();
+      } else if (name === 'volcanic' || name === 'ice' || name === 'mesa') {
+    state.timeOfDay = 46;
+    state.night = false;
+    state.hearts = 3;
+    state.shards = 2;
+    state.got = 3;
+    player.gravity = 1;
+    const spot = BIOME_SPOTS[name];
+    player.pos.set(spot.x + 0.5, spot.y, spot.z + 0.5);
+    player.vel.set(0, 0, 0);
+    player.yaw = spot.yaw;
+    player.pitch = spot.pitch;
+    player.onGround = true;
+    renderGravity();
+    renderStats();
+    renderHearts();
+    HUD.crystals.textContent = '3';
+  } else if (name === 'cave') {
+    state.timeOfDay = 60;
+    state.night = false;
+    state.hearts = 3;
+    state.got = 2;
+    player.gravity = 1;
+    // hover off the south rim, level with the stepped terraces, looking into them
+    player.pos.set(48.5, 48, 92);
+    player.vel.set(0, 0, 0);
+    player.yaw = 0;
+    player.pitch = -0.06;
+    player.onGround = true;
+    renderGravity();
+    renderStats();
+    renderHearts();
+    HUD.crystals.textContent = '2';
+  } else if (name === 'floating') {
+    state.timeOfDay = 52;
+    state.night = false;
+    state.hearts = 3;
+    state.got = 4;
+    player.gravity = 1;
+    player.pos.set(48.5, 127, 96);
+    player.vel.set(0, 0, 0);
+    player.yaw = 0;
+    player.pitch = -0.14;
+    player.onGround = true;
+    renderGravity();
+    renderStats();
+    renderHearts();
+    HUD.crystals.textContent = '4';
   }
 }
 
@@ -1888,6 +1949,7 @@ if (params.has('shot')) {
 }
 window.__upfall = {
   player, state, pose, startGame, aliveWispCount, debugState,
+  scene, renderer,
   // round-three end-to-end hooks
   teleport: (x, y, z) => {
     player.pos.set(x, y, z);

@@ -1,6 +1,6 @@
 [
   { "name": "1-title.jpg", "query": "?shot=start&seed=7" },
   { "name": "2-village.jpg", "query": "?shot=village&seed=7" },
-  { "name": "3-boss.jpg", "query": "?shot=boss&seed=7" },
-  { "name": "4-ember.jpg", "query": "?shot=ember&seed=7" }
+  { "name": "3-volcanic.jpg", "query": "?shot=volcanic&seed=7" },
+  { "name": "4-cosmic.jpg", "query": "?shot=floating&seed=7" }
 ]
