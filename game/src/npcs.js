@@ -14,6 +14,7 @@ let bubblesEl = null;
 let callbacks = {};
 
 const villagers = [];
+const animals = [];
 const sheep = [];
 const wisps = [];
 const shards = [];
@@ -155,6 +156,43 @@ const VILLAGER_DEFS = [
       reward: { shards: 3 },
     },
   },
+  // ---- round four: one keeper in each outer biome, so the island is lived-in
+  {
+    name: 'Tavi',
+    tunic: 0x8fd4e8, trim: 0x4f8fa8, pants: 0x2a3b4a, skin: 0xe3c2a2, hair: 0x2c3a48,
+    zone: 'ice',
+    home: { x: 63.4, z: 43.2 },
+    lines: [
+      'The lake keeps its own weather. Mind the slick part.',
+      'Three snow for an ice block: I pack it, you carry it.',
+      'The hares know the thin ice before I do.',
+    ],
+    trade: { give: { type: B.SNOW, n: 3 }, get: { type: B.ICE, n: 1 } },
+    quest: {
+      title: 'Pack the lantern line',
+      text: 'Bring me 5 snow blocks from the glacier crown. Two ice blocks are yours.',
+      kind: 'mine', type: B.SNOW, n: 5,
+      reward: { type: B.ICE, n: 2 },
+    },
+  },
+  {
+    name: 'Rasha',
+    tunic: 0xd8794a, trim: 0x9c4f2e, pants: 0x3d2c25, skin: 0xc08a5e, hair: 0x241812,
+    zone: 'mesa',
+    home: { x: 60.4, z: 63.6 },
+    lines: [
+      'Red sand burns hotter. Ask the bricks.',
+      'The foxes dig faster than my whole crew.',
+      'Pale sand for red sand. The oasis wants a beach.',
+    ],
+    trade: { give: { type: B.RED_SAND, n: 3 }, get: { type: B.SAND, n: 2 } },
+    quest: {
+      title: 'Terrace the cliff',
+      text: 'Mine 4 red sand from the mesa and I will pay three shards for the lot.',
+      kind: 'mine', type: B.RED_SAND, n: 4,
+      reward: { shards: 3 },
+    },
+  },
 ];
 
 function buildVillager(def) {
@@ -198,7 +236,7 @@ function buildVillager(def) {
   if (bubblesEl) bubblesEl.appendChild(bubble);
 
   return {
-    kind: 'villager', name: def.name, lines: def.lines, group: g,
+    kind: 'villager', name: def.name, lines: def.lines, group: g, zone: def.zone || 'village',
     trade: def.trade, quest: def.quest, questState: 'idle', questShown: false,
     legL, legR, armL, armR, bubble, bubbleLine: ln, bubbleOn: false, lineIdx: 0, lineT: 0,
     x: def.home.x, z: def.home.z, y: 55, vy: 0, yaw: 0,
@@ -206,6 +244,24 @@ function buildVillager(def) {
     target: null, mode: 'idle', modeT: 1 + Math.random() * 3,
     walking: 0, falling: false, fallT: 0,
   };
+}
+
+// Round four s2: the ice and mesa keepers stand away from the village square, so each one
+// gets a short ember-lantern pole planted at their home. It is the landmark that makes them
+// findable across a biome, and it is built from the same boxes as everything else.
+function addKeeperMarker(v, tint) {
+  const post = new THREE.Group();
+  const pole = box(0.12, 2.1, 0.12, 0x4a3b56, 0, 1.05, 0);
+  const cap = box(0.34, 0.1, 0.34, 0x6a5578, 0, 2.14, 0);
+  const lamp = box(0.3, 0.34, 0.3, tint, 0, 2.3, 0);
+  const glow = halo(tint, 2.8, 0.45);
+  glow.position.y = 2.32;
+  post.add(pole, cap, lamp, glow);
+  post.position.set(v.home.x + 1.6, v.y, v.home.z + 1.1);
+  sceneRef.add(post);
+  v.marker = post;
+  v.markerGlow = glow;
+  return post;
 }
 
 function updateVillager(v, dt, ctx) {
@@ -295,7 +351,7 @@ function updateVillager(v, dt, ctx) {
 function pickVillagerTarget(v, dir) {
   for (let i = 0; i < 14; i++) {
     const a = Math.random() * Math.PI * 2;
-    const r = 2.2 + Math.random() * 7;
+    const r = 1.6 + Math.random() * (v.zone === 'village' ? 7 : 3.4);
     const tx = v.home.x + Math.cos(a) * r;
     const tz = v.home.z + Math.sin(a) * r;
     const f = floorAt(tx, tz, dir);
@@ -399,6 +455,189 @@ function updateSheep(s, dt, ctx, t) {
   s.group.rotation.x = dir < 0 ? Math.PI : 0;
   s.group.rotation.y += dt * 0.14;
   s.group.rotation.z = Math.sin(t * 0.5 + s.phase) * 0.12;
+}
+
+// ---------------------------------------------------------------- ambient animals
+// Round four: each outer biome keeps one small non-hostile wanderer, so the zones read as
+// inhabited even when nobody is talking. They never attack and are never targetable; they
+// hop, flutter and trot around a home point and turn over with the gravity like everything else.
+const AMBIENT_DEFS = [
+  { kind: 'hare', home: { x: 63.6, z: 42.4 }, radius: 2.6, speed: 0.55 },
+  { kind: 'moth', home: { x: 34.4, z: 34.0 }, radius: 2.5, baseY: 57.5, speed: 0.75, flying: true },
+  { kind: 'fox', home: { x: 59.8, z: 62.2 }, radius: 3.2, speed: 0.42 },
+  { kind: 'bat', home: { x: 48.0, z: 75.0 }, radius: 3.0, baseY: 51.6, speed: 0.9, flying: true },
+];
+
+function buildHare() {
+  const g = new THREE.Group();
+  const fur = new THREE.MeshBasicMaterial({ color: 0xf4f8ff });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.52), fur);
+  body.position.y = 0.28;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.26), fur);
+  head.position.set(0, 0.44, -0.28);
+  const earGeo = new THREE.BoxGeometry(0.07, 0.34, 0.05);
+  const earL = new THREE.Mesh(earGeo, new THREE.MeshBasicMaterial({ color: 0xd8e6f6 }));
+  earL.position.set(-0.08, 0.7, -0.29);
+  earL.rotation.z = 0.16;
+  const earR = earL.clone();
+  earR.position.x = 0.08;
+  earR.rotation.z = -0.16;
+  const eyeL = box(0.045, 0.05, 0.03, 0x2a2a3a, -0.07, 0.47, -0.41);
+  const eyeR = box(0.045, 0.05, 0.03, 0x2a2a3a, 0.07, 0.47, -0.41);
+  const nose = box(0.06, 0.05, 0.04, 0xe6a8b4, 0, 0.41, -0.43);
+  const tail = box(0.11, 0.11, 0.09, 0xffffff, 0, 0.33, 0.3);
+  const footL = box(0.09, 0.09, 0.2, 0xe8f0fa, -0.11, 0.05, 0.14);
+  const footR = footL.clone();
+  footR.position.x = 0.11;
+  g.add(body, head, earL, earR, eyeL, eyeR, nose, tail, footL, footR);
+  return { group: g, legs: [footL, footR], wings: [] };
+}
+
+function buildMoth() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.1, 0.34),
+    new THREE.MeshBasicMaterial({ color: 0x3a2230 }),
+  );
+  const wingMat = new THREE.MeshBasicMaterial({
+    color: 0xffa24a, transparent: true, opacity: 0.85,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const wingGeo = new THREE.BoxGeometry(0.5, 0.02, 0.3);
+  const wingL = new THREE.Mesh(wingGeo, wingMat);
+  wingL.position.set(-0.3, 0.04, 0.02);
+  const wingR = new THREE.Mesh(wingGeo, wingMat);
+  wingR.position.set(0.3, 0.04, 0.02);
+  const eyeL = box(0.04, 0.05, 0.04, 0xffe9a8, -0.05, 0.06, -0.17);
+  const eyeR = box(0.04, 0.05, 0.04, 0xffe9a8, 0.05, 0.06, -0.17);
+  const glow = halo(0xff9a40, 1.7, 0.5);
+  glow.position.y = 0.05;
+  g.add(body, wingL, wingR, eyeL, eyeR, glow);
+  return { group: g, legs: [], wings: [wingL, wingR] };
+}
+
+function buildFox() {
+  const g = new THREE.Group();
+  const coat = new THREE.MeshBasicMaterial({ color: 0xd97a3c });
+  const cream = new THREE.MeshBasicMaterial({ color: 0xf2dfc0 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.28, 0.62), coat);
+  body.position.y = 0.36;
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.2), cream);
+  chest.position.set(0, 0.3, -0.2);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.26), coat);
+  head.position.set(0, 0.5, -0.38);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.18), cream);
+  snout.position.set(0, 0.44, -0.56);
+  const nose = box(0.06, 0.05, 0.04, 0x2a1c18, 0, 0.46, -0.66);
+  const earGeo = new THREE.ConeGeometry(0.08, 0.2, 4);
+  const earL = new THREE.Mesh(earGeo, coat);
+  earL.position.set(-0.09, 0.66, -0.36);
+  const earR = earL.clone();
+  earR.position.x = 0.09;
+  const eyeL = box(0.045, 0.05, 0.03, 0x2a1c18, -0.07, 0.53, -0.51);
+  const eyeR = box(0.045, 0.05, 0.03, 0x2a1c18, 0.07, 0.53, -0.51);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.34), coat);
+  tail.position.set(0, 0.44, 0.38);
+  tail.rotation.x = -0.5;
+  const tailTip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.14), cream);
+  tailTip.position.set(0, 0.54, 0.54);
+  const legGeo = new THREE.BoxGeometry(0.09, 0.28, 0.09);
+  legGeo.translate(0, -0.14, 0);
+  const legs = [-0.11, 0.11].map((x) => [0.22, -0.22].map((z) => {
+    const leg = new THREE.Mesh(legGeo, new THREE.MeshBasicMaterial({ color: 0x8f4a26 }));
+    leg.position.set(x, 0.28, z);
+    g.add(leg);
+    return leg;
+  })).flat();
+  g.add(body, chest, head, snout, nose, earL, earR, eyeL, eyeR, tail, tailTip);
+  return { group: g, legs, wings: [] };
+}
+
+function buildCaveBat() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.17, 0),
+    new THREE.MeshBasicMaterial({ color: 0x3b2a52 }),
+  );
+  const wingMat = new THREE.MeshBasicMaterial({
+    color: 0x6ad8f0, transparent: true, opacity: 0.65,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const wingGeo = new THREE.BoxGeometry(0.42, 0.02, 0.24);
+  const wingL = new THREE.Mesh(wingGeo, wingMat);
+  wingL.position.set(-0.26, 0.04, -0.02);
+  const wingR = new THREE.Mesh(wingGeo, wingMat);
+  wingR.position.set(0.26, 0.04, -0.02);
+  const eyeL = box(0.05, 0.05, 0.04, 0x9ff8ff, -0.06, 0.06, -0.14);
+  const eyeR = box(0.05, 0.05, 0.04, 0x9ff8ff, 0.06, 0.06, -0.14);
+  const glow = halo(0x54f0ff, 1.9, 0.55);
+  g.add(body, wingL, wingR, eyeL, eyeR, glow);
+  return { group: g, legs: [], wings: [wingL, wingR] };
+}
+
+function buildAnimal(kind) {
+  if (kind === 'hare') return buildHare();
+  if (kind === 'moth') return buildMoth();
+  if (kind === 'fox') return buildFox();
+  return buildCaveBat();
+}
+
+function updateAnimal(a, dt, t, ctx) {
+  const dir = gravity;
+  a.phase += dt * a.speed;
+  // wander a lazy ellipse around home; never chase, never damage
+  let tx = a.home.x + Math.cos(a.phase) * a.radius;
+  let tz = a.home.z + Math.sin(a.phase * 0.8 + a.bob) * a.radius;
+  const pdx = a.x - ctx.player.pos.x;
+  const pdz = a.z - ctx.player.pos.z;
+  if (pdx * pdx + pdz * pdz < 2.6) {
+    // shy: step away from a player standing right on top of them
+    tx += pdx * 2.2;
+    tz += pdz * 2.2;
+  }
+  const k = Math.min(1, dt * (a.flying ? 1.7 : 1.1));
+  a.x += (tx - a.x) * k;
+  a.z += (tz - a.z) * k;
+
+  let y;
+  if (a.flying) {
+    y = a.baseY + Math.sin(t * 1.6 + a.bob) * 0.3;
+  } else {
+    const floor = floorAt(a.x, a.z, dir);
+    y = (floor ?? a.baseY) + (dir > 0 ? 0 : 0.02);
+  }
+  if (a.kind === 'hare') y += Math.abs(Math.sin(t * 4.4 + a.bob)) * 0.16;
+
+  a.group.position.set(a.x, y, a.z);
+  const heading = Math.atan2(-(tx - a.x + 0.001), -(tz - a.z + 0.001));
+  a.group.rotation.y = heading;
+  a.group.rotation.x = dir < 0 ? Math.PI : 0;
+
+  if (a.legs.length) {
+    const step = Math.sin(t * 7 * a.speed + a.bob) * 0.5;
+    a.legs.forEach((leg, i) => { leg.rotation.x = i % 2 ? step : -step; });
+  }
+  if (a.wings.length) {
+    const flap = Math.sin(t * 9 + a.bob) * 0.7;
+    a.wings[0].rotation.z = flap;
+    a.wings[1].rotation.z = -flap;
+  }
+}
+
+function spawnAnimals() {
+  for (const def of AMBIENT_DEFS) {
+    const art = buildAnimal(def.kind);
+    const a = {
+      ...def, ...art,
+      x: def.home.x, z: def.home.z, bob: Math.random() * 6,
+      phase: Math.random() * Math.PI * 2,
+    };
+    const floor = floorAt(a.home.x, a.home.z, 1);
+    a.baseY = def.baseY ?? (floor ?? 55);
+    sceneRef.add(art.group);
+    art.group.position.set(a.x, a.baseY, a.z);
+    animals.push(a);
+  }
 }
 
 // ---------------------------------------------------------------- void wisps
@@ -595,8 +834,13 @@ export function initNPCs(opts) {
     v.y = floorAt(v.x, v.z, 1) ?? 55;
     sceneRef.add(v.group);
     v.group.position.set(v.x, v.y, v.z);
+    // the two outlying keepers get a lantern pole so they can be spotted from the path
+    if (v.zone === 'ice') addKeeperMarker(v, 0x7de8ff);
+    else if (v.zone === 'mesa') addKeeperMarker(v, 0xffa24a);
     villagers.push(v);
   }
+
+  spawnAnimals();
 
   const sheepDefs = [
     { home: { x: 40.5, z: 57.5 }, radius: 8, drift: 0.11, phase: 0.6, angle: 0.4 },
@@ -635,6 +879,13 @@ export function resetNPCs() {
     s.vy = 0;
     s.angle = Math.random() * Math.PI * 2;
     s.group.position.set(s.x, s.y, s.z);
+  }
+  for (const a of animals) {
+    a.x = a.home.x; a.z = a.home.z; a.phase = Math.random() * Math.PI * 2;
+    const floor = floorAt(a.home.x, a.home.z, 1);
+    a.baseY = a.home.baseY ?? (a.flying ? a.baseY : (floor ?? a.baseY));
+    a.group.position.set(a.x, a.baseY, a.z);
+    a.group.rotation.set(0, 0, 0);
   }
 }
 
@@ -744,6 +995,10 @@ export function updateNPCs(dt, t, ctx) {
   }
 
   for (const v of villagers) updateVillager(v, dt, ctx);
+  for (const a of animals) updateAnimal(a, dt, t, ctx);
+  for (const v of villagers) {
+    if (v.markerGlow) v.markerGlow.material.opacity = 0.34 + Math.sin(t * 1.7 + v.home.z) * 0.12;
+  }
   for (const s of sheep) updateSheep(s, dt, ctx, t);
   for (let i = wisps.length - 1; i >= 0; i--) updateWisp(wisps[i], dt, ctx);
   for (let i = shards.length - 1; i >= 0; i--) updateShard(shards[i], dt, ctx);
@@ -752,7 +1007,8 @@ export function updateNPCs(dt, t, ctx) {
 export function debugState() {
   return {
     gravity,
-    villagers: villagers.map((v) => ({ name: v.name, x: v.x, y: v.y, z: v.z, falling: v.falling })),
+    villagers: villagers.map((v) => ({ name: v.name, zone: v.zone, x: v.x, y: v.y, z: v.z, falling: v.falling })),
+    animals: animals.map((a) => ({ kind: a.kind, x: a.x, y: a.y, z: a.z })),
     sheep: sheep.map((s) => ({ x: s.x, y: s.y, z: s.z })),
     wisps: wisps.map((w) => ({ x: w.x, y: w.y, z: w.z, hp: w.hp, falling: w.falling, dying: w.dying })),
     shards: shards.map((s) => ({ x: s.x, y: s.y, z: s.z, landed: s.landed })),
@@ -763,7 +1019,7 @@ export function debugState() {
 
 export function poseVillage() {
   const spots = [[46.9, 60.4], [50.9, 58.0], [44.4, 58.2], [52.4, 63.0]];
-  villagers.forEach((v, i) => {
+  villagers.filter((v) => v.zone === 'village').forEach((v, i) => {
     const [x, z] = spots[i % spots.length];
     v.x = x; v.z = z;
     v.y = floorAt(x, z, 1) ?? v.y;
@@ -779,6 +1035,41 @@ export function poseVillage() {
     s.x = i === 0 ? 41.4 : 55.6;
     s.z = i === 0 ? 55.2 : 52.4;
     s.y = (floorAt(s.x, s.z, 1) ?? 55) + 3.2;
+    s.vy = 0;
+    s.group.position.set(s.x, s.y, s.z);
+  });
+}
+
+// The ?shot=trade moment: a small market huddle in the square, two villagers in earshot so
+// their speech bubbles are already up when the camera settles.
+export function poseTrade() {
+  const cast = villagers.filter((v) => v.zone === 'village');
+  const spots = [
+    { x: 47.6, z: 58.6, yaw: 0.35 },
+    { x: 49.3, z: 57.8, yaw: -0.55 },
+    { x: 51.1, z: 58.9, yaw: -2.4 },
+    { x: 48.6, z: 60.2, yaw: 2.8 },
+  ];
+  cast.forEach((v, i) => {
+    const s = spots[i % spots.length];
+    v.x = s.x; v.z = s.z;
+    v.y = floorAt(s.x, s.z, 1) ?? v.y;
+    v.vy = 0; v.falling = false;
+    v.mode = 'idle'; v.modeT = 20 + i;
+    v.target = null; v.walking = 0;
+    v.yaw = s.yaw;
+    v.group.position.set(v.x, v.y, v.z);
+    v.group.rotation.set(0, v.yaw, 0);
+    // reset the bubble so updateBubble() opens it again on the next frame
+    v.lineIdx = i;
+    v.lineT = 5.5;
+    v.bubbleOn = false;
+    v.cheer = null;
+  });
+  sheep.forEach((s, i) => {
+    s.x = i === 0 ? 52.6 : 43.8;
+    s.z = i === 0 ? 61.4 : 55.6;
+    s.y = (floorAt(s.x, s.z, 1) ?? 55) + 3.6;
     s.vy = 0;
     s.group.position.set(s.x, s.y, s.z);
   });

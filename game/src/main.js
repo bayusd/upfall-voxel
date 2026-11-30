@@ -7,11 +7,12 @@ import {
 import {
   initAudio, sfxBreak, sfxPlace, sfxPickup, sfxFlip, sfxHurt, sfxOver, sfxWin,
   sfxNightSting, sfxMobHit, sfxPickTier, sfxDeny, sfxTrade, sfxQuest, sfxPortalOpen,
+  sfxCaveShimmer, sfxVolcanicRumble, sfxPortalChime,
   startAmbient, toggleAmbient, ambientEnabled,
 } from './audio.js';
 import {
   initNPCs, updateNPCs, tryHitWisp, flipGravity as flipMobGravity,
-  resetNPCs, poseVillage, poseNight, poseFlip, aliveWispCount, debugState, floorAt,
+  resetNPCs, poseVillage, poseNight, poseFlip, poseTrade, aliveWispCount, debugState, floorAt,
   villagerNear, allVillagers, summonWispsAt,
 } from './npcs.js';
 import {
@@ -23,8 +24,8 @@ import {
   poseBoss, bossPos, spawnOrbAt, bossDebug, telegraphActive, orbCount, forceBossAttack,
 } from './boss.js';
 import {
-  EMBER, EMBER_CRYSTAL, PAD, PAD_TARGET, ALTAR, ARENA,
-  BIOME_SPOTS, buildProps,
+  EMBER, EMBER_CRYSTAL, PAD, PAD_TARGET, ALTAR, ARENA, CAVE, ZONES,
+  BIOME_SPOTS, biomeAt, buildProps,
 } from './biomes.js';
 import { initSky } from './sky.js';
 
@@ -384,7 +385,62 @@ const HUD = {
   winHearts: document.getElementById('winHearts'),
   winScore: document.getElementById('winScore'),
   overMobs: document.getElementById('overMobs'),
+  biomeTag: document.getElementById('biomeTag'),
+  biomeName: document.getElementById('biomeName'),
 };
+
+// r4 s2: a small zone label under the gravity tag. The one island is split into four
+// surface zones, plus the mine cutaway, the floating isles, the mirrored crown and the
+// Ember Highlands; the name changes when the player crosses a border, not every frame.
+const BIOME_LABEL = {
+  volcanic: 'Ember Reach',
+  ice: 'Glacier Crown',
+  mesa: 'Red Mesa',
+  village: 'Hearth Village',
+  cave: 'Neon Mineworks',
+  floating: 'Sky Isles',
+  sky: 'Mirror Crown',
+  ember: 'Ember Highlands',
+};
+let biomeNow = 'village';
+
+function biomeUnderPlayer() {
+  const p = player.pos;
+  // the Ember Highlands hangs at y~140 inside the mirror crown's band, so its own
+  // horizontal disc has to be tested before any height-only guess.
+  if (p.y > 125 && Math.hypot(p.x - EMBER.cx, p.z - EMBER.cz) < EMBER.r + 1.5) return 'ember';
+  if (p.x > CAVE.x0 - 1 && p.x < CAVE.x1 + 2 && p.z > CAVE.z0 && p.z < CAVE.z1 + 2
+    && p.y < 49) return 'cave';
+  if (p.y > 125) return 'sky';
+  if (p.y > 80) return 'floating';
+  return biomeAt(Math.floor(p.x), Math.floor(p.z));
+}
+
+// Screenshot cameras sit out in the void, so the live zone test would read the wrong name
+// (or the nearest island). Each staged preset names its own zone.
+function forceBiomeLabel(key) {
+  if (!HUD.biomeTag) return;
+  biomeNow = key;
+  HUD.biomeName.textContent = BIOME_LABEL[key] || 'The Void';
+  HUD.biomeTag.classList.add('on');
+  HUD.biomeTag.style.borderColor = key === 'cave' ? 'rgba(255,90,190,.4)'
+    : key === 'ember' ? 'rgba(255,140,70,.4)' : 'var(--edge)';
+}
+
+function updateBiomeTag() {
+  if (!HUD.biomeTag || window.__demoShot) return;
+  const next = biomeUnderPlayer();
+  if (next === biomeNow) return;
+  biomeNow = next;
+  HUD.biomeName.textContent = BIOME_LABEL[next] || ZONES[next]?.name || 'The Void';
+  HUD.biomeTag.classList.add('on');
+  HUD.biomeTag.style.borderColor = next === 'cave' ? 'rgba(255,90,190,.4)'
+    : next === 'ember' ? 'rgba(255,140,70,.4)' : 'var(--edge)';
+  // each zone gets its own short voice on arrival, so moving between biomes is audible
+  if (state.mode !== 'playing') return;
+  if (next === 'volcanic') sfxVolcanicRumble();
+  else if (next === 'cave') sfxCaveShimmer();
+}
 
 // hotbar: the blocks this round is played with, nine slots on keys 1-9
 const order = [
@@ -1008,8 +1064,10 @@ function resetWorld() {
 
 function spawn(dir) {
   const x = 47, z = 54;
-  // stand on the first free cell: the village square now carries farm beds and props
-  const surf = surfaceY(x, z, dir);
+  // round four put the mirrored crown island directly overhead, so an unbounded top-down
+  // scan would land the player on the sky island at y~156. Bound the scan to the ground
+  // island's half of the world and fall back to the village square's own column.
+  const surf = surfaceY(x, z, dir, 1, dir > 0 ? MIRROR - 1 : SIZE.SY - 1);
   const top = groundTop(x, z);
   const y = surf > 0
     ? (dir > 0 ? surf + 0.02 : surf - HEIGHT - 0.02)
@@ -1205,6 +1263,7 @@ function respawn() {
 function activatePortal() {
   setPortalActive(true);
   sfxPortalOpen();
+  sfxPortalChime();
   toast('The altar is awake — step through the portal', 3600);
 }
 
@@ -1588,6 +1647,7 @@ function loop() {
   }
   updateCamera(dt);
   updateHUD(dt);
+  updateBiomeTag();
   renderer.render(scene, camera);
 }
 
@@ -1614,6 +1674,8 @@ window.addEventListener('resize', () => {
 renderHearts();
 renderGravity();
 spawn(1);
+updateBiomeTag();
+HUD.biomeTag.classList.add('on');
 renderHotbar();
 renderStats();
 initNPCs({
@@ -1745,16 +1807,40 @@ function pose(name) {
     renderHotbar();
     renderHearts();
     renderGravity();
+  } else if (name === 'trade') {
+    // the market huddle: camera at eye level, villagers close enough to be talking
+    state.timeOfDay = 41;
+    state.night = false;
+    player.gravity = 1;
+    player.pos.set(49.0, 52.4, 63.0);
+    player.vel.set(0, 0, 0);
+    player.yaw = 0;
+    player.pitch = -0.2;
+    player.onGround = true;
+    poseTrade();
+    state.got = 2;
+    state.hearts = 3;
+    state.shards = 3;
+    state.wispKills = 1;
+    state.inv[B.ORE] = 4;
+    state.inv[B.STONE] = 7;
+    state.inv[B.WOOD] = 5;
+    renderStats();
+    renderHotbar();
+    renderHearts();
+    renderGravity();
+    HUD.crystals.textContent = '2';
   } else if (name === 'night') {
     state.timeOfDay = 178;
     state.night = true;
-    const x = 33, z = 67;
+    // on the square's north edge, tilted up so the aurora sits left of the ringed planet
+    const x = 48, z = 66;
     const top = groundTop(x, z);
     player.gravity = 1;
     player.pos.set(x + 0.5, top + 1.02, z + 0.5);
     player.vel.set(0, 0, 0);
-    player.yaw = 0;
-    player.pitch = -0.03;
+    player.yaw = -0.15;
+    player.pitch = 0.3;
     player.onGround = true;
     state.got = 1;
     state.hearts = 2;
@@ -1828,18 +1914,20 @@ function pose(name) {
     renderHearts();
     HUD.crystals.textContent = '4';
   } else if (name === 'boss') {
-    state.timeOfDay = 186;
-    state.night = true;
+    // daylight under the hanging Highlands: the warm ember ceiling backs the lord, so its
+    // dark silhouette and the arena ring actually read instead of sinking into night
+    state.timeOfDay = 58;
+    state.night = false;
     state.got = 5;
     state.hearts = 2;
     state.bossAwake = true;
     state.pickTier = 2;
     state.mobKills = 4;
     player.gravity = -1;
-    player.pos.set(76.5, 135.4, 85.5);
+    player.pos.set(80.5, 135.2, 80.0);
     player.vel.set(0, 0, 0);
-    player.yaw = 0;
-    player.pitch = 0.045;
+    player.yaw = 0.5;
+    player.pitch = 0.16;
     player.onGround = true;
     flipMobGravity(-1);
     poseBoss(0.48);
@@ -1860,11 +1948,15 @@ function pose(name) {
     state.hearts = 3;
     state.pickTier = 2;
     state.mobKills = 6;
+    // the ending moment: the lord is already down, so keep it (and its banner) out of the
+    // frame and let the altar arch carry the shot
+    state.bossAwake = true;
+    resetBoss();
     player.gravity = -1;
-    player.pos.set(76.5, 136.2, 78.5);
+    player.pos.set(76.5, 136.4, 73.6);
     player.vel.set(0, 0, 0);
     player.yaw = 0;
-    player.pitch = 0.12;
+    player.pitch = 0.11;
     player.onGround = true;
     for (const c of crystals) { c.taken = true; c.group.visible = false; }
     setPortalActive(true);
@@ -1942,10 +2034,19 @@ function pose(name) {
   }
 }
 
+const SHOT_BIOME = {
+  start: 'village', village: 'village', trade: 'village', night: 'village', craft: 'village',
+  volcanic: 'volcanic', ice: 'ice', mesa: 'mesa', cave: 'cave', floating: 'floating',
+  boss: 'ember', portal: 'ember', ember: 'ember', flip: 'sky', sky: 'sky', play: 'village',
+};
+
 const params = new URLSearchParams(location.search);
 if (params.has('shot')) {
   const shot = params.get('shot');
-  setTimeout(() => pose(shot), 120);
+  setTimeout(() => {
+    pose(shot);
+    forceBiomeLabel(SHOT_BIOME[shot] || 'village');
+  }, 120);
 }
 window.__upfall = {
   player, state, pose, startGame, aliveWispCount, debugState,
@@ -1974,7 +2075,8 @@ window.__upfall = {
     mobs: mobDebugList(),
   }),
   inEmber: () => Math.hypot(player.pos.x - (EMBER.cx + 0.5), player.pos.z - (EMBER.cz + 0.5)) <= EMBER.r,
-  surfaceAt: (x, z, dir) => surfaceY(Math.floor(x), Math.floor(z), dir),
+  // bounded to the ground island for dir>0, so the crown island overhead does not answer
+  surfaceAt: (x, z, dir) => surfaceY(Math.floor(x), Math.floor(z), dir, 1, dir > 0 ? MIRROR - 1 : SIZE.SY - 1),
   craft: craftLantern, addLanternGlow, tryHitWisp, flipGravity,
   doBreak, tryPlace, toggleCraft, damagePlayer,
   craftPick, bossHp, wakeBoss, mobCount, mobKills, questProgress, bossPos,

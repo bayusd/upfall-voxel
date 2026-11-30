@@ -21,6 +21,17 @@ const MAX_HP = 60;
 const PHASE_II = 0.72;
 const PHASE_III = 0.38;
 
+// Round four moved the world: the Ember Highlands hangs with its flat underside at y=140
+// (biomes.EMBER / ARENA), so the arena is the disc under it and the Void Lord hovers a
+// little below the rim. These are the S1 world coordinates the arena art is pinned to.
+const ARENA = { x: 76, z: 73, floor: 140, y: 136.2, r: 7.4 };
+const ALTAR = { x: 76, z: 66, y: 140 };
+
+let arenaGroup = null;
+const totems = [];
+let banner = null;
+let bannerT = 0;
+
 function makeArt() {
   const g = new THREE.Group();
 
@@ -75,6 +86,112 @@ function makeArt() {
   return g;
 }
 
+// ---------------------------------------------------------------- arena art
+// Ring markers on the Ember Highlands' underside, an ember arch around the altar portal,
+// and a phase banner that unrolls over the lord when the fight turns. Nothing here is an
+// obstacle: the markers sit flush on the floor so the arena stays walkable.
+function buildArenaArt() {
+  const g = new THREE.Group();
+  g.name = 'void-arena';
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(ARENA.r, 0.12, 6, 64),
+    new THREE.MeshBasicMaterial({ color: 0x8a5cff, transparent: true, opacity: 0.55 }),
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(ARENA.x, ARENA.floor - 0.06, ARENA.z);
+  g.add(ring);
+  const inner = new THREE.Mesh(
+    new THREE.TorusGeometry(ARENA.r * 0.55, 0.07, 6, 48),
+    new THREE.MeshBasicMaterial({ color: 0xff6a8a, transparent: true, opacity: 0.4 }),
+  );
+  inner.rotation.x = Math.PI / 2;
+  inner.position.set(ARENA.x, ARENA.floor - 0.06, ARENA.z);
+  g.add(inner);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const tx = ARENA.x + Math.cos(a) * ARENA.r;
+    const tz = ARENA.z + Math.sin(a) * ARENA.r;
+    const pylon = new THREE.Group();
+    const shaft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 1.15, 0.36),
+      new THREE.MeshBasicMaterial({ color: 0x2a1c46 }),
+    );
+    shaft.position.y = -0.58;
+    const tip = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.2, 0),
+      new THREE.MeshBasicMaterial({ color: 0xb18cff }),
+    );
+    tip.position.y = -1.3;
+    pylon.add(shaft, tip);
+    pylon.position.set(tx, ARENA.floor, tz);
+    g.add(pylon);
+    totems.push({ tip, phase: Math.random() * 6 });
+  }
+
+  // altar arch: two ember pillars and a lintel hanging under the rim around the portal
+  const archMat = new THREE.MeshBasicMaterial({ color: 0x6b2a24 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xff8a4a, transparent: true, opacity: 0.85 });
+  for (const px of [ALTAR.x - 3, ALTAR.x + 3]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 3.6, 0.7), archMat);
+    pillar.position.set(px, ALTAR.y - 1.8, ALTAR.z);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.24, 0.9), glowMat);
+    cap.position.set(px, ALTAR.y - 3.62, ALTAR.z);
+    g.add(pillar, cap);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.5, 0.8), glowMat);
+  lintel.position.set(ALTAR.x, ALTAR.y - 3.6, ALTAR.z);
+  g.add(lintel);
+  const keystone = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.34, 0),
+    new THREE.MeshBasicMaterial({ color: 0xd8a6ff }),
+  );
+  keystone.position.set(ALTAR.x, ALTAR.y - 3.1, ALTAR.z);
+  g.add(keystone);
+
+  // phase banner: drawn once per phase into a canvas so it needs no fonts or images
+  banner = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: bannerTexture('PHASE I'), transparent: true, opacity: 0, depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }));
+  banner.scale.set(11, 2.75, 1);
+  banner.position.set(ARENA.x, ARENA.y + 3.4, ARENA.z);
+  g.add(banner);
+
+  sceneRef.add(g);
+  return g;
+}
+
+function bannerTexture(text) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 128);
+  g.font = 'bold 64px "Trebuchet MS", Verdana, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(150,90,255,0.95)';
+  g.shadowBlur = 26;
+  g.fillStyle = '#ffe9ff';
+  g.fillText(text, 256, 70);
+  g.shadowBlur = 0;
+  g.fillStyle = 'rgba(255,110,150,0.9)';
+  g.fillRect(96, 106, 320, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function showBanner(text) {
+  if (!banner) return;
+  banner.material.map.dispose();
+  banner.material.map = bannerTexture(text);
+  banner.material.needsUpdate = true;
+  banner.material.opacity = 0.95;
+  bannerT = 2.6;
+}
+
 export function initBoss(opts) {
   sceneRef = opts.scene;
   playerRef = opts.player;
@@ -83,6 +200,7 @@ export function initBoss(opts) {
     boss = { group: makeArt() };
     sceneRef.add(boss.group);
   }
+  if (!arenaGroup) arenaGroup = buildArenaArt();
   resetBoss();
 }
 
@@ -96,7 +214,7 @@ export function resetBoss() {
   telegraphs.length = 0;
   state = {
     alive: false, hp: MAX_HP, maxHp: MAX_HP, phase: 1,
-    x: 76, y: 136.5, z: 73, t: 0,
+    x: ARENA.x, y: ARENA.y + 0.3, z: ARENA.z, t: 0,
     attackT: 2.2, summonT: 5, flipT: 8, burstT: 6, burstWindup: 0, touchT: 0,
     telegraph: null, dying: 0, hurt: 0, wake: 0,
   };
@@ -115,6 +233,7 @@ export function wakeBoss() {
     boss.group.position.set(state.x, state.y, state.z);
   }
   sfxBossRoar();
+  showBanner('THE VOID LORD');
   callbacks.onWake?.();
 }
 
@@ -307,16 +426,17 @@ export function updateBoss(dt, t, ctx) {
   if (phase !== state.phase) {
     state.phase = phase;
     sfxBossPhase();
+    showBanner(phase === 3 ? 'PHASE III · SURGE' : 'PHASE ' + ['I', 'II', 'III'][phase - 1]);
     callbacks.onPhase?.(phase);
   }
 
   // hover: circle the arena and bob
   const a = state.t * 0.5;
-  const tx = 76 + Math.cos(a) * 3.4;
-  const tz = 73 + Math.sin(a) * 3.4;
+  const tx = ARENA.x + Math.cos(a) * 3.4;
+  const tz = ARENA.z + Math.sin(a) * 3.4;
   state.x += (tx - state.x) * Math.min(1, dt * 1.4);
   state.z += (tz - state.z) * Math.min(1, dt * 1.4);
-  const ty = 136.2 + Math.sin(state.t * 1.6) * 0.5;
+  const ty = ARENA.y + Math.sin(state.t * 1.6) * 0.5;
   state.y += (ty - state.y) * Math.min(1, dt * 2);
 
   boss.group.position.set(state.x, state.y, state.z);
@@ -328,6 +448,24 @@ export function updateBoss(dt, t, ctx) {
   const hurt = state.hurt > 0;
   boss.group.userData.eyeL.material.color.setHex(hurt ? 0xffffff : 0xff5e7a);
   boss.group.userData.eyeR.material.color.setHex(hurt ? 0xffffff : 0xff5e7a);
+
+  // arena totems breathe brighter with each phase; the banner fades on its own timer
+  if (arenaGroup) {
+    const heat = 0.45 + state.phase * 0.18;
+    for (const tm of totems) {
+      const pulse = 0.6 + Math.sin(state.t * 2.2 + tm.phase) * 0.4;
+      tm.tip.material.color.setHex(state.phase === 3 ? 0xff8ab0 : 0xb18cff);
+      tm.tip.scale.setScalar(0.9 + pulse * heat * 0.5);
+      tm.tip.rotation.y += dt * 1.6;
+    }
+    if (bannerT > 0) {
+      bannerT -= dt;
+      banner.material.opacity = Math.min(0.95, bannerT * 0.9);
+      banner.position.y = ARENA.y + 3.4 + Math.sin(state.t * 1.4) * 0.18;
+    } else if (banner && banner.material.opacity !== 0) {
+      banner.material.opacity = 0;
+    }
+  }
 
   // ---- attacks
   const cadence = state.phase === 1 ? 2.7 : state.phase === 2 ? 2.2 : 1.55;
@@ -429,4 +567,6 @@ export function poseBoss(hpFrac = 1) {
   state.pending = null;
   boss.group.visible = true;
   boss.group.position.set(state.x, state.y, state.z);
+  bannerT = 0;
+  if (banner) banner.material.opacity = 0;
 }

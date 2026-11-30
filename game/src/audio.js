@@ -272,6 +272,50 @@ export function sfxPortalOpen() {
   noise(0.5, { filter: 'bandpass', freq: 2600, q: 2.4, gain: 0.09, decay: 0.45 });
 }
 
+// ---------------------------------------------------------------- round four
+// A soft crystal shimmer for the mine cutaway: three high, glassy notes over a filtered
+// breath of noise, deliberately quiet so it sits under the mining hits.
+export function sfxCaveShimmer() {
+  if (!ctx) return;
+  [1318, 1568, 1976].forEach((f, i) =>
+    tone(f, 1.1, { type: 'sine', gain: 0.05 - i * 0.008, at: i * 0.13, glide: f * 1.02 }),
+  );
+  tone(659, 1.4, { type: 'triangle', gain: 0.045, glide: 660 });
+  noise(0.9, { filter: 'highpass', freq: 3800, q: 1.4, gain: 0.05, decay: 0.8 });
+  noise(1.1, { filter: 'bandpass', freq: 960, q: 3, gain: 0.04, decay: 1 });
+}
+
+// The volcano turning over: a long low-pressure roll with a couple of grit ticks in it.
+export function sfxVolcanicRumble() {
+  if (!ctx) return;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(1.8);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(240, now());
+  lp.frequency.exponentialRampToValueAtTime(90, now() + 1.6);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, now());
+  g.gain.exponentialRampToValueAtTime(0.24, now() + 0.35);
+  g.gain.exponentialRampToValueAtTime(0.0001, now() + 1.75);
+  src.connect(lp).connect(g).connect(master);
+  src.start();
+  src.stop(now() + 1.8);
+  tone(46, 1.5, { type: 'sine', gain: 0.13, glide: 34 });
+  noise(0.14, { filter: 'bandpass', freq: 420, q: 2, gain: 0.12, decay: 0.12 });
+  noise(0.1, { filter: 'bandpass', freq: 680, q: 2.4, gain: 0.08, decay: 0.09 });
+}
+
+// A second portal voice, played with the open chime: a slow fifth that keeps climbing, so
+// the altar reads as a place rather than a single beep.
+export function sfxPortalChime() {
+  if (!ctx) return;
+  [392, 587.33, 880, 1174.66].forEach((f, i) =>
+    tone(f, 1.6, { type: 'triangle', gain: 0.07, at: 0.25 + i * 0.22, glide: f * 1.01 }),
+  );
+  noise(1.4, { filter: 'highpass', freq: 5200, q: 1.2, gain: 0.05, decay: 1.2 });
+}
+
 // ---------------------------------------------------------------- ambient music
 // A slow four-note pad under everything, muted by M. It fades out on the ending screens.
 let ambient = null;
